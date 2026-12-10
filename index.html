@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0b1220">
 <title>MedHub</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
 :root{
   --bg:#0b1220; --card:#121a2b; --card2:#0f1626; --line:#223049; --text:#e6ecf5;
@@ -137,6 +138,43 @@ h2.sec{font-size:16px;margin:0 0 12px}
 #toast.err{border-color:#7f1d1d;color:#fecaca}
 .leg-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .leg-row b{font-size:20px;min-width:28px;text-align:center}
+
+/* Page d'un cours */
+.ind{font-size:11px;font-weight:700;margin-left:6px;padding:1px 6px;border-radius:6px;background:#1c2a44;color:#93c5fd;white-space:nowrap}
+.ind.red{background:#3b1520;color:#fca5a5}
+.docs{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.doc{display:flex;align-items:center;gap:8px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card2);margin-top:8px}
+.doc .n{flex:1;cursor:pointer;font-weight:600;font-size:14px;word-break:break-word}
+.doc .n:hover{color:#93c5fd}
+.rc{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
+.rc:first-child{border-top:none}
+.rc .tx{flex:1;font-size:14px}
+.rc .src{font-size:12px;color:var(--muted);white-space:nowrap}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;margin-top:5px}
+
+/* Lecteur PDF */
+.viewer{position:fixed;inset:0;z-index:40;background:#1f2937;display:flex;flex-direction:column}
+.vbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;background:#0b1220;border-bottom:1px solid var(--line)}
+.vbar .title{font-weight:700;margin-right:auto;font-size:14px;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tool{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 11px;font-size:14px;font-weight:600}
+.tool.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.vscroll{flex:1;overflow:auto;padding:14px 10px 40px;-webkit-overflow-scrolling:touch}
+.pg{position:relative;margin:0 auto 14px;background:#fff;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+.pg canvas,.pg svg{position:absolute;left:0;top:0;width:100%;height:100%}
+.pg svg{touch-action:auto}
+.viewer.draw .pg svg{touch-action:none;cursor:crosshair}
+.pg .pins{position:absolute;inset:0;pointer-events:none}
+.pin{pointer-events:auto;position:absolute;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;border:2px solid #fff;
+  background:#2563eb;color:#fff;font-size:15px;box-shadow:0 2px 8px rgba(0,0,0,.4);padding:0}
+.pnum{position:absolute;right:8px;bottom:6px;font-size:11px;color:#64748b}
+.recap-card{max-width:1100px;margin:0 auto 14px;background:#fff7ed;color:#1f2937;border-radius:12px;padding:14px 16px;border:2px solid #fdba74}
+.recap-card h3{margin:0 0 8px;font-size:16px;color:#9a3412}
+.recap-card .it{padding:6px 0;border-top:1px solid #fed7aa;font-size:14px;cursor:pointer}
+.recap-card .it:first-of-type{border-top:none}
+.recap-card .muted{color:#78716c}
+#pageind{font-size:13px;color:var(--muted);min-width:64px;text-align:center}
+@media (max-width:900px){ .vbar .tl{display:none} .vbar .title{max-width:28vw} .tool{padding:8px 10px;font-size:16px} }
+.vload{color:#cbd5e1;text-align:center;padding:60px 10px}
 </style>
 </head>
 <body>
@@ -196,7 +234,19 @@ const DEFAULT_LEGENDE = [
 const JOURS = ['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
 const TYPES_CRENEAU = ['CM','ED','TD','TP','Examen','Autre'];
 const PRIORITES = ['Basse','Moyenne','Haute'];
-const TABLES = ['blocs','matieres','cours','legende','passages','creneaux','deadlines','memos'];
+const TABLES = ['blocs','matieres','cours','legende','passages','creneaux','deadlines','memos','documents','annotations'];
+const DOC_TYPES = [
+  {key:'roneo',  label:'Ronéo',                 icon:'📄'},
+  {key:'diapo',  label:'Diapo + prise de notes', icon:'🖥️'},
+  {key:'fiche',  label:'Fiche résumé',          icon:'📝'},
+  {key:'annale', label:'Annales',               icon:'🎯'},
+];
+const ANN_STYLE = {
+  urgent:     {color:'#ef4444', opacity:.38, width:13, label:'Urgent'},
+  surlignage: {color:'#facc15', opacity:.45, width:13, label:'Surligné'},
+  encre:      {color:'#1d4ed8', opacity:1,   width:1.6, label:'Stylo'},
+};
+if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
 // ================= PETITS OUTILS =================
 const store = {
@@ -239,7 +289,8 @@ const S = {
   user:null, tab: store.get('medhub_tab') || 'accueil',
   semestre: store.get('medhub_sem') || 'S4',
   weekStart: monday(new Date()), showDone:false, loadedAt:0,
-  blocs:[], matieres:[], cours:[], legende:[], passages:[], creneaux:[], deadlines:[], memos:[]
+  blocs:[], matieres:[], cours:[], legende:[], passages:[], creneaux:[], deadlines:[], memos:[],
+  documents:[], annotations:[], coursId: store.get('medhub_cours'), showYellow:false
 };
 
 // ================= CONNEXION =================
@@ -301,7 +352,7 @@ async function loadAll(manual){
 }
 // Quand tu reviens sur l'onglet (ex : passage PC ↔ tablette), on recharge les données
 document.addEventListener('visibilitychange', () => {
-  if(document.visibilityState==='visible' && S.user && Date.now()-S.loadedAt > 15000 && document.getElementById('modal').classList.contains('hidden')) loadAll();
+  if(document.visibilityState==='visible' && S.user && !V.open && Date.now()-S.loadedAt > 15000 && document.getElementById('modal').classList.contains('hidden')) loadAll();
 });
 
 // Enregistrement générique
@@ -319,12 +370,12 @@ function go(tab){ S.tab = tab; store.set('medhub_tab', tab); render(); window.sc
 function render(){
   if(!S.user) return;
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
-  const views = { accueil:viewAccueil, suivi:viewSuivi, planning:viewPlanning, deadlines:viewDeadlines, memos:viewMemos };
+  const views = { accueil:viewAccueil, suivi:viewSuivi, planning:viewPlanning, deadlines:viewDeadlines, memos:viewMemos, cours:viewCours };
   document.getElementById('view').innerHTML = (views[S.tab] || viewAccueil)();
 }
 function openModal(html){ document.getElementById('modal-box').innerHTML = html; document.getElementById('modal').classList.remove('hidden'); }
 function closeModal(){ document.getElementById('modal').classList.add('hidden'); document.getElementById('modal-box').innerHTML=''; }
-document.addEventListener('keydown', e => { if(e.key==='Escape') closeModal(); });
+document.addEventListener('keydown', e => { if(e.key!=='Escape') return; if(!document.getElementById('modal').classList.contains('hidden')) closeModal(); else if(V.open) closeViewer(); });
 
 function fieldHtml(f){
   const v = f.value ?? '';
@@ -393,7 +444,7 @@ function viewAccueil(){
         <span style="font-size:13px;${n<=2?'color:#fca5a5;font-weight:700':'color:var(--muted)'}">${dueLabel(d.echeance)}</span></div>`; }).join('')
       : '<div class="empty">Aucune deadline proche.</div>'}</div>
     <div class="card"><h2 class="sec">🔁 À revoir (${esc(S.semestre)}) — pas touché depuis 7 jours ou plus</h2>
-      ${arevoir.length ? arevoir.map(x=>`<div class="item" style="cursor:pointer" onclick="go('suivi')">
+      ${arevoir.length ? arevoir.map(x=>`<div class="item" style="cursor:pointer" onclick="openCours('${x.c.id}')">
         <span class="badge">${esc(x.m.nom)}</span><div style="flex:1"><b>${esc(x.c.numero)}</b> ${esc(x.c.titre)}</div>
         <span class="muted" style="font-size:13px">${sinceLabel(x.last)}</span></div>`).join('')
       : '<div class="empty">Rien à signaler. Les cours apparaissent ici quand ton dernier passage date d\'une semaine ou plus.</div>'}</div>
@@ -411,13 +462,17 @@ function viewSuivi(){
   const blocs = S.blocs.filter(b=>b.semestre===S.semestre);
   const legendHtml = S.legende.map(l=>`<span><b style="color:${esc(l.couleur)}">${esc(l.symbole)}</b> ${esc(l.signification)}</span>`).join('');
 
+  const docCount = {}, urgCount = {};
+  const docCours = Object.fromEntries(S.documents.map(d=>[d.id, d.cours_id]));
+  S.documents.forEach(d => docCount[d.cours_id] = (docCount[d.cours_id]||0)+1);
+  S.annotations.forEach(a => { if(a.type==='urgent'){ const k = docCours[a.document_id]; if(k) urgCount[k] = (urgCount[k]||0)+1; } });
   const rowHtml = c => {
     const ps = pass[c.id] || [];
     const last = ps.length ? ps[ps.length-1].fait_le : null;
     const old = last && -daysFromToday(new Date(last)) >= 14;
     return `<div class="crow">
       <div class="num">${esc(c.numero)}</div>
-      <div class="ttl" onclick="formCours('${c.id}')" title="Modifier">${esc(c.titre) || '<span class="muted">(sans titre)</span>'}</div>
+      <div class="ttl" onclick="openCours('${c.id}')" title="Ouvrir le cours">${esc(c.titre) || '<span class="muted">(sans titre)</span>'}${docCount[c.id]?`<span class="ind">📎${docCount[c.id]}</span>`:''}${urgCount[c.id]?`<span class="ind red">🔴${urgCount[c.id]}</span>`:''}</div>
       <div class="marks">${ps.map(p=>{ const l = leg[p.symbole]; const col = l ? l.couleur : '#64748b';
         return `<button class="mk" style="color:${esc(col)};border-color:${esc(col)}66" onclick="markInfo('${p.id}')" title="${esc(l?l.signification:p.symbole)} – ${ddmmyyyy(new Date(p.fait_le))}">${esc(p.symbole)}</button>`; }).join('')}</div>
       <button class="addmk" onclick="pickMark('${c.id}')" title="Ajouter un passage">＋</button>
@@ -456,14 +511,15 @@ function formBloc(id){
     fields:[ {name:'nom', label:'Nom du bloc', value:b?.nom, placeholder:'ex : Bloc Cardio-Vasculaire', required:true},
              {name:'semestre', label:'Semestre', value:b?.semestre || S.semestre, required:true} ],
     onSubmit: async v => { await dbSave('blocs', b, b ? v : {...v, ordre:S.blocs.length}); if(v.semestre!==S.semestre){ S.semestre=v.semestre; store.set('medhub_sem',v.semestre); } },
-    onDelete: b ? async () => { await dbDel('blocs', b.id); await loadAll(); } : null });
+    onDelete: b ? async () => { const mids = S.matieres.filter(m=>m.bloc_id===b.id).map(m=>m.id);
+      await removeFilesFor(S.cours.filter(c=>mids.includes(c.matiere_id)).map(c=>c.id)); await dbDel('blocs', b.id); await loadAll(); } : null });
 }
 function formMatiere(id, blocId){
   const m = id ? S.matieres.find(x=>x.id===id) : null;
   openForm({ title: m?'Modifier la matière':'Nouvelle matière',
     fields:[ {name:'nom', label:'Nom de la matière', value:m?.nom, placeholder:'ex : Anatomie', required:true} ],
     onSubmit: async v => { await dbSave('matieres', m, m ? v : {...v, bloc_id:blocId, ordre:S.matieres.length}); },
-    onDelete: m ? async () => { await dbDel('matieres', m.id); await loadAll(); } : null });
+    onDelete: m ? async () => { await removeFilesFor(S.cours.filter(c=>c.matiere_id===m.id).map(c=>c.id)); await dbDel('matieres', m.id); await loadAll(); } : null });
 }
 async function toggleFini(id){
   const m = S.matieres.find(x=>x.id===id);
@@ -491,7 +547,7 @@ function formCours(id){
   openForm({ title:'Modifier le cours',
     fields:[ {name:'numero', label:'Numéro', value:c.numero, required:true}, {name:'titre', label:'Titre', value:c.titre} ],
     onSubmit: async v => { await dbSave('cours', c, v); },
-    onDelete: async () => { await dbDel('cours', c.id); S.passages = S.passages.filter(p=>p.cours_id!==c.id); } });
+    onDelete: async () => { await removeFilesFor([c.id]); await dbDel('cours', c.id); S.passages = S.passages.filter(p=>p.cours_id!==c.id); if(S.tab==='cours') S.tab='suivi'; } });
 }
 function pickMark(coursId){
   const c = S.cours.find(x=>x.id===coursId);
@@ -530,6 +586,301 @@ function formLegende(id){
              {name:'couleur', label:'Couleur', type:'color', value:l?.couleur || '#22c55e'} ],
     onSubmit: async v => { await dbSave('legende', l, l ? v : {...v, ordre:S.legende.length+1}); S.legende.sort(byOrder); },
     onDelete: l ? async () => { await dbDel('legende', l.id); } : null });
+}
+
+// ================= PAGE D'UN COURS =================
+function openCours(id){ S.coursId = id; store.set('medhub_cours', id); S.tab = 'cours'; render(); window.scrollTo(0,0); }
+function docLabel(d){ const t = DOC_TYPES.find(x=>x.key===d.type); return t ? t.label : d.type; }
+function recapItems(docs, withYellow){
+  const order = Object.fromEntries(DOC_TYPES.map((t,i)=>[t.key,i]));
+  const byId = Object.fromEntries(docs.map(d=>[d.id,d]));
+  return S.annotations.filter(a => byId[a.document_id] && (a.type==='urgent' || a.type==='note' || (withYellow && a.type==='surlignage')))
+    .map(a => ({ a, d: byId[a.document_id], y: a.type==='note' ? (a.zones?.y ?? 0) : Math.min(...(a.zones?.pts||[[0,0]]).map(p=>p[1])) }))
+    .sort((p,q) => (order[p.d.type]-order[q.d.type]) || p.d.created_at.localeCompare(q.d.created_at) || p.a.page-q.a.page || p.y-q.y);
+}
+function recapRow(x, dark){
+  const col = x.a.type==='note' ? '#2563eb' : ANN_STYLE[x.a.type].color;
+  const label = x.a.type==='note' ? '📝 ' : '';
+  const txt = x.a.texte ? esc(x.a.texte) : `<span class="muted">(zone surlignée sans texte détecté — touche-la dans le PDF pour lui donner un titre)</span>`;
+  return { col, html: `${label}${txt}`, src: `${esc(docLabel(x.d))} · p.${x.a.page}` };
+}
+function viewCours(){
+  const c = S.cours.find(x=>x.id===S.coursId);
+  if(!c){ S.tab='suivi'; return viewSuivi(); }
+  const m = S.matieres.find(x=>x.id===c.matiere_id);
+  const { leg, pass } = indexes(); const ps = pass[c.id] || [];
+  const docs = S.documents.filter(d=>d.cours_id===c.id).sort((a,b)=>a.created_at.localeCompare(b.created_at));
+  const items = recapItems(docs, S.showYellow);
+  const nUrg = items.filter(x=>x.a.type==='urgent').length, nNote = items.filter(x=>x.a.type==='note').length;
+  return `<div class="toolbar"><button class="btn" onclick="go('suivi')">← Suivi</button>
+      <h2>${esc(c.numero)} · ${esc(c.titre)} <span class="muted" style="font-size:14px;font-weight:500">${esc(m?.nom||'')}</span></h2>
+      <button class="icon" onclick="formCours('${c.id}')" title="Modifier le cours">✏️</button></div>
+    <div class="card" style="margin-bottom:16px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <b style="font-size:14px">Suivi :</b>
+      <div class="marks" style="flex:1">${ps.length ? ps.map(p=>{ const l = leg[p.symbole]; const col = l ? l.couleur : '#64748b';
+        return `<button class="mk" style="color:${esc(col)};border-color:${esc(col)}66" onclick="markInfo('${p.id}')" title="${esc(l?l.signification:p.symbole)} – ${ddmmyyyy(new Date(p.fait_le))}">${esc(p.symbole)}</button>`; }).join('') : '<span class="muted" style="font-size:13px">aucun passage</span>'}</div>
+      <button class="addmk" onclick="pickMark('${c.id}')">＋</button></div></div>
+    <div class="card" style="margin-bottom:16px;border-color:#7c2d12">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+        <h2 class="sec" style="margin:0 auto 0 0">⚠️ À retenir — ${nUrg} urgent${nUrg>1?'s':''}, ${nNote} note${nNote>1?'s':''}</h2>
+        <button class="pill ${S.showYellow?'on':''}" onclick="S.showYellow=!S.showYellow;render()">${S.showYellow?'✓ ':''}inclure le jaune</button></div>
+      ${items.length ? items.map(x=>{ const r = recapRow(x); return `<div class="rc" onclick="openViewer('${x.d.id}',${x.a.page})">
+          <span class="dot" style="background:${r.col}"></span><div class="tx">${r.html}</div><span class="src">${r.src}</span></div>`; }).join('')
+        : '<div class="empty">Rien pour l\'instant. Surligne en rouge ou ajoute des notes dans tes PDF : tout se regroupe ici.</div>'}
+    </div>
+    <div class="docs">${DOC_TYPES.map(t => { const list = docs.filter(d=>d.type===t.key); return `<div class="card">
+      <div style="display:flex;align-items:center;gap:8px"><h2 class="sec" style="margin:0 auto 0 0">${t.icon} ${t.label}</h2>
+        <button class="btn sm" onclick="pickUpload('${c.id}','${t.key}')">+ PDF</button></div>
+      ${list.length ? list.map(d => { const n = S.annotations.filter(a=>a.document_id===d.id).length; return `<div class="doc">
+          <span class="n" onclick="openViewer('${d.id}')">${esc(d.nom)}${n?` <span class="ind">${n} annot.</span>`:''}</span>
+          <button class="icon" onclick="formDoc('${d.id}')" title="Renommer / supprimer">✏️</button></div>`; }).join('')
+        : '<div class="empty">Aucun fichier.</div>'}</div>`; }).join('')}</div>`;
+}
+function pickUpload(coursId, type){
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/pdf,.pdf'; inp.multiple = true;
+  inp.onchange = () => uploadDocs(coursId, type, [...inp.files]); inp.click();
+}
+async function uploadDocs(coursId, type, files){
+  let ok = 0;
+  for(const f of files){
+    if(!/\.pdf$/i.test(f.name) && f.type!=='application/pdf'){ toast(f.name+' : seuls les PDF sont acceptés', true); continue; }
+    if(f.size > 50e6){ toast(f.name+' : trop gros (50 Mo max)', true); continue; }
+    setSync('busy','envoi du PDF…');
+    const safe = f.name.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-zA-Z0-9._-]+/g,'_');
+    const path = `${S.user.id}/${coursId}/${Date.now()}_${safe}`;
+    const { error } = await sb.storage.from('documents').upload(path, f, { contentType:'application/pdf' });
+    if(error){ setSync('err','erreur'); toast('Envoi impossible : '+error.message, true); continue; }
+    try{ await dbSave('documents', null, { cours_id:coursId, type, nom:f.name.replace(/\.pdf$/i,''), chemin:path }); ok++; }catch(e){}
+  }
+  setSync('ok','synchronisé'); if(ok) toast(ok>1 ? ok+' PDF ajoutés' : 'PDF ajouté'); render();
+}
+function formDoc(id){
+  const d = S.documents.find(x=>x.id===id);
+  openForm({ title:'Document', fields:[ {name:'nom', label:'Nom', value:d.nom, required:true},
+      {name:'type', label:'Rangé dans', type:'select', options:DOC_TYPES.map(t=>t.label), value:docLabel(d)} ],
+    onSubmit: async v => { await dbSave('documents', d, { nom:v.nom, type:DOC_TYPES.find(t=>t.label===v.type).key }); },
+    onDelete: async () => { await sb.storage.from('documents').remove([d.chemin]); await dbDel('documents', d.id);
+      S.annotations = S.annotations.filter(a=>a.document_id!==d.id); } });
+}
+async function removeFilesFor(coursIds){
+  const paths = S.documents.filter(d=>coursIds.includes(d.cours_id)).map(d=>d.chemin);
+  if(paths.length) await sb.storage.from('documents').remove(paths);
+}
+
+// ================= LECTEUR PDF + ANNOTATIONS =================
+const V = { open:false, doc:null, pdf:null, pages:[], tool:'main', zoom:1, drawing:null, finger:null, observer:null, texts:{} };
+const pdfCache = new Map();
+const TOOLS = [ {k:'main',i:'✋',l:'Lire'}, {k:'surlignage',i:'🟨',l:'Jaune'}, {k:'urgent',i:'🟥',l:'Urgent'}, {k:'encre',i:'✒️',l:'Stylo'}, {k:'note',i:'📝',l:'Note'}, {k:'gomme',i:'🧽',l:'Gomme'} ];
+
+async function openViewer(docId, gotoPage){
+  const d = S.documents.find(x=>x.id===docId); if(!d) return;
+  if(!window.pdfjsLib){ toast('Le lecteur PDF n\'a pas pu se charger (connexion ?)', true); return; }
+  closeViewer();
+  Object.assign(V, { open:true, doc:d, pdf:null, pages:[], drawing:null, finger:null, texts:{} });
+  const el = document.createElement('div'); el.className = 'viewer'; el.id = 'viewer';
+  el.innerHTML = `<div class="vbar"><button class="tool" onclick="closeViewer()">✕</button><span class="title">${esc(docLabel(d))} · ${esc(d.nom)}</span>
+      ${TOOLS.map(t=>`<button class="tool" data-tool="${t.k}" onclick="setTool('${t.k}')" title="${t.l}">${t.i}<span class="tl"> ${t.l}</span></button>`).join('')}
+      <span style="display:flex;align-items:center;gap:4px"><button class="tool" onclick="setZoom(-1)">−</button><span id="pageind"></span><button class="tool" onclick="setZoom(1)">＋</button></span></div>
+    <div class="vscroll" id="vscroll"><div class="vload">Chargement du PDF…</div></div>`;
+  document.body.appendChild(el); document.body.style.overflow = 'hidden';
+  setTool(V.tool === 'gomme' || V.tool === 'note' ? 'main' : V.tool);
+  try{
+    let buf = pdfCache.get(d.chemin);
+    if(!buf){
+      const { data, error } = await sb.storage.from('documents').download(d.chemin);
+      if(error) throw error;
+      buf = await data.arrayBuffer(); pdfCache.set(d.chemin, buf);
+      if(pdfCache.size > 3) pdfCache.delete(pdfCache.keys().next().value);
+    }
+    if(V.doc !== d) return;
+    V.pdf = await pdfjsLib.getDocument({ data: buf.slice(0) }).promise;
+    for(let i=1;i<=V.pdf.numPages;i++){ const p = await V.pdf.getPage(i); const vp = p.getViewport({scale:1}); V.pages.push({ page:p, w:vp.width, h:vp.height }); }
+    layoutPages(gotoPage);
+  }catch(e){ console.error(e); document.getElementById('vscroll').innerHTML = `<div class="vload">Impossible d'ouvrir ce PDF : ${esc(e.message||e)}</div>`; }
+}
+function closeViewer(){
+  const el = document.getElementById('viewer'); if(!el) return;
+  V.observer?.disconnect(); V.pages.forEach(P=>{ if(P.canvas){ P.canvas.width=0; P.canvas.height=0; } });
+  V.pdf?.destroy(); el.remove(); V.open = false; document.body.style.overflow = '';
+  if(S.tab==='cours') render();
+}
+function setTool(k){
+  V.tool = k; const el = document.getElementById('viewer'); if(!el) return;
+  el.classList.toggle('draw', k!=='main');
+  el.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('on', b.dataset.tool===k));
+}
+function setZoom(dir){
+  const sc = document.getElementById('vscroll'); const ratio = sc.scrollTop / Math.max(1, sc.scrollHeight);
+  V.zoom = Math.min(3, Math.max(0.5, +(V.zoom + dir*0.25).toFixed(2)));
+  layoutPages(); sc.scrollTop = ratio * sc.scrollHeight;
+}
+function docRecapHtml(where){
+  const items = recapItems([V.doc], false);
+  return `<div class="recap-card"><h3>${where==='debut'?'⚠️ Récap avant de commencer':'✅ Récap de fin de lecture'} — ${items.length} point${items.length>1?'s':''}</h3>
+    ${items.length ? items.map(x=>{ const r = recapRow(x); return `<div class="it" onclick="scrollToPage(${x.a.page})"><span class="dot" style="display:inline-block;background:${r.col};margin-right:6px"></span>${r.html} <span class="muted">(p.${x.a.page})</span></div>`; }).join('')
+      : '<div class="muted" style="font-size:14px">Pas encore de point urgent ni de note sur ce document.</div>'}</div>`;
+}
+function refreshRecaps(){ document.querySelectorAll('#vscroll .recap-card').forEach((c,i)=>{ c.outerHTML = docRecapHtml(i===0?'debut':'fin'); }); }
+function layoutPages(gotoPage){
+  const sc = document.getElementById('vscroll'); if(!sc) return;
+  V.observer?.disconnect();
+  const baseW = Math.min(sc.clientWidth - 20, 1100);
+  sc.innerHTML = docRecapHtml('debut');
+  V.pages.forEach((P,i) => {
+    const cssW = Math.round(baseW * V.zoom), cssH = Math.round(cssW * P.h / P.w);
+    const div = document.createElement('div'); div.className = 'pg'; div.style.width = cssW+'px'; div.style.height = cssH+'px'; div.dataset.i = i;
+    div.innerHTML = `<canvas></canvas><svg viewBox="0 0 ${P.w} ${P.h}" preserveAspectRatio="none"></svg><div class="pins"></div><span class="pnum">${i+1}</span>`;
+    sc.appendChild(div);
+    Object.assign(P, { div, canvas:div.querySelector('canvas'), svg:div.querySelector('svg'), pins:div.querySelector('.pins'), rendered:false, rendering:false });
+    bindPage(i); drawAnns(i);
+  });
+  sc.insertAdjacentHTML('beforeend', docRecapHtml('fin'));
+  V.observer = new IntersectionObserver(entries => entries.forEach(en => {
+    const i = +en.target.dataset.i; en.isIntersecting ? renderPage(i) : releasePage(i);
+  }), { root: sc, rootMargin: '1200px 0px' });
+  V.pages.forEach(P => V.observer.observe(P.div));
+  sc.onscroll = updatePageInd; updatePageInd();
+  if(gotoPage) setTimeout(()=>scrollToPage(gotoPage), 50);
+}
+function scrollToPage(n){ const P = V.pages[n-1]; if(P) document.getElementById('vscroll').scrollTop = P.div.offsetTop - 10; }
+function updatePageInd(){
+  const sc = document.getElementById('vscroll'); if(!sc || !V.pages.length) return;
+  const mid = sc.scrollTop + sc.clientHeight/3; let cur = 1;
+  V.pages.forEach((P,i)=>{ if(P.div && P.div.offsetTop <= mid) cur = i+1; });
+  document.getElementById('pageind').textContent = `p. ${cur} / ${V.pages.length}`;
+}
+async function renderPage(i){
+  const P = V.pages[i]; if(!P || P.rendered || P.rendering) return;
+  P.rendering = true;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const vp = P.page.getViewport({ scale: P.div.clientWidth / P.w * dpr });
+  P.canvas.width = Math.floor(vp.width); P.canvas.height = Math.floor(vp.height);
+  try{ P.task = P.page.render({ canvasContext:P.canvas.getContext('2d'), viewport:vp }); await P.task.promise; P.rendered = true; }
+  catch(e){ /* rendu annulé */ }
+  P.rendering = false;
+}
+function releasePage(i){ const P = V.pages[i]; if(!P) return; try{ P.task?.cancel(); }catch(e){} P.canvas.width = 0; P.canvas.height = 0; P.rendered = false; P.rendering = false; }
+
+// --- dessin des annotations d'une page
+function pathD(pts, P){ return pts.map((p,k)=>(k?'L':'M')+(p[0]*P.w).toFixed(1)+' '+(p[1]*P.h).toFixed(1)).join(' '); }
+function drawAnns(i){
+  const P = V.pages[i]; if(!P?.svg) return;
+  const anns = S.annotations.filter(a=>a.document_id===V.doc.id && a.page===i+1);
+  P.svg.innerHTML = anns.filter(a=>ANN_STYLE[a.type]).map(a=>{ const st = ANN_STYLE[a.type];
+    return `<path data-id="${a.id}" d="${pathD(a.zones?.pts||[], P)}" fill="none" stroke="${st.color}" stroke-opacity="${st.opacity}" stroke-width="${st.width}" stroke-linecap="round" stroke-linejoin="round" style="mix-blend-mode:multiply"/>`; }).join('');
+  P.pins.innerHTML = anns.filter(a=>a.type==='note').map(a=>`<button class="pin" style="left:${a.zones.x*100}%;top:${a.zones.y*100}%" onclick="pinClick('${a.id}')" title="${esc(a.texte)}">📝</button>`).join('');
+}
+function toPage(e, P){ const r = P.svg.getBoundingClientRect(); return [ +((e.clientX-r.left)/r.width).toFixed(4), +((e.clientY-r.top)/r.height).toFixed(4) ]; }
+function bindPage(i){
+  const P = V.pages[i], svg = P.svg, sc = () => document.getElementById('vscroll');
+  svg.addEventListener('pointerdown', e => {
+    if(V.tool==='main') return;
+    if(e.pointerType==='touch'){ V.finger = { id:e.pointerId, x:e.clientX, y:e.clientY }; svg.setPointerCapture(e.pointerId); return; }   // le doigt fait défiler
+    e.preventDefault(); const pt = toPage(e, P);
+    if(V.tool==='gomme'){ eraseAt(i, pt); return; }
+    if(V.tool==='note'){ addNote(i, pt); return; }
+    svg.setPointerCapture(e.pointerId);
+    const st = ANN_STYLE[V.tool];
+    const el = document.createElementNS('http://www.w3.org/2000/svg','path');
+    el.setAttribute('fill','none'); el.setAttribute('stroke',st.color); el.setAttribute('stroke-opacity',st.opacity);
+    el.setAttribute('stroke-width',st.width); el.setAttribute('stroke-linecap','round'); el.setAttribute('stroke-linejoin','round');
+    el.style.mixBlendMode = 'multiply'; svg.appendChild(el);
+    V.drawing = { i, id:e.pointerId, type:V.tool, pts:[pt], el };
+  });
+  svg.addEventListener('pointermove', e => {
+    if(V.finger && e.pointerId===V.finger.id){ sc().scrollBy(V.finger.x-e.clientX, V.finger.y-e.clientY); V.finger.x=e.clientX; V.finger.y=e.clientY; return; }
+    const D = V.drawing; if(!D || D.id!==e.pointerId) return;
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    for(const ev of (evs.length?evs:[e])){ const pt = toPage(ev, P), l = D.pts[D.pts.length-1];
+      if(Math.hypot((pt[0]-l[0])*P.w, (pt[1]-l[1])*P.h) > (D.type==='encre'?0.8:2.5)) D.pts.push(pt); }
+    D.el.setAttribute('d', pathD(D.pts, P));
+  });
+  const end = e => {
+    if(V.finger && e.pointerId===V.finger.id){ V.finger = null; return; }
+    const D = V.drawing; if(!D || D.id!==e.pointerId) return; V.drawing = null;
+    if(D.pts.length === 1) D.pts.push([D.pts[0][0]+0.004, D.pts[0][1]]);
+    saveStroke(D);
+  };
+  svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+  svg.addEventListener('click', e => { if(V.tool!=='main') return; const id = e.target?.dataset?.id; if(id) annInfo(id); });
+}
+async function saveStroke(D){
+  const P = V.pages[D.i];
+  const texte = D.type==='encre' ? '' : await textUnder(D.i, D.pts, ANN_STYLE[D.type].width);
+  try{
+    await dbSave('annotations', null, { document_id:V.doc.id, page:D.i+1, type:D.type, couleur:ANN_STYLE[D.type].color, zones:{ pts:D.pts }, texte });
+    if(D.type==='urgent') toast('🔴 Ajouté au récap' + (texte ? ' : « '+texte.slice(0,40)+(texte.length>40?'…':'')+' »' : ''));
+  }catch(e){}
+  drawAnns(D.i); if(D.type!=='encre') refreshRecaps();
+}
+// --- texte situé sous un surlignage (pour le récap)
+async function pageTexts(i){
+  if(V.texts[i]) return V.texts[i];
+  const P = V.pages[i], vp = P.page.getViewport({scale:1}), tc = await P.page.getTextContent();
+  V.texts[i] = tc.items.filter(it=>it.str && it.str.trim()).map(it => {
+    const t = pdfjsLib.Util.transform(vp.transform, it.transform), fh = Math.hypot(t[2], t[3]) || 10;
+    return { str:it.str, x0:t[4]/P.w, x1:(t[4]+it.width)/P.w, y0:(t[5]-fh)/P.h, y1:t[5]/P.h };
+  });
+  return V.texts[i];
+}
+async function textUnder(i, pts, width){
+  try{
+    const P = V.pages[i], items = await pageTexts(i), hx = width/2/P.w, hy = width/2/P.h, out = [];
+    // chaque point du trait est rattaché à la ligne de texte la plus proche (tolère un trait un peu haut ou bas)
+    const assigned = new Map();
+    for(const p of pts){
+      const cand = items.filter(it => p[0] >= it.x0-hx && p[0] <= it.x1+hx)
+        .map(it => ({ it, d: p[1] < it.y0 ? it.y0-p[1] : p[1] > it.y1 ? p[1]-it.y1 : 0 }));
+      if(!cand.length) continue;
+      const dmin = Math.min(...cand.map(c=>c.d));
+      if(dmin > hy*1.6) continue;
+      cand.filter(c => c.d <= dmin + 0.002).forEach(c => { if(!assigned.has(c.it)) assigned.set(c.it, []); assigned.get(c.it).push(p); });
+    }
+    for(const [it, inside] of assigned){
+      const L = it.str.length, W = (it.x1-it.x0) || 1e-6;
+      let a = Math.floor((Math.min(...inside.map(p=>p[0])) - hx*0.5 - it.x0)/W*L), b = Math.ceil((Math.max(...inside.map(p=>p[0])) + hx*0.5 - it.x0)/W*L);
+      a = Math.max(0, a); b = Math.min(L, b);
+      while(a>0 && /\S/.test(it.str[a-1])) a--;
+      while(b<L && /\S/.test(it.str[b])) b++;
+      const s = it.str.slice(a,b).trim(); if(s) out.push({ s, y:it.y1, x:it.x0 });
+    }
+    out.sort((p,q)=> Math.abs(p.y-q.y) > 0.005 ? p.y-q.y : p.x-q.x);
+    return out.map(o=>o.s).join(' ').replace(/\s+/g,' ').trim().slice(0, 500);
+  }catch(e){ return ''; }
+}
+// --- gomme, notes, fiche d'une annotation
+function eraseAt(i, pt){
+  const P = V.pages[i]; let best = null, bd = 18;
+  for(const a of S.annotations.filter(a=>a.document_id===V.doc.id && a.page===i+1)){
+    const pts = a.type==='note' ? [[a.zones.x, a.zones.y]] : (a.zones?.pts||[]);
+    for(const p of pts){ const d = Math.hypot((p[0]-pt[0])*P.w, (p[1]-pt[1])*P.h); if(d < bd){ bd = d; best = a; } }
+  }
+  if(best) delAnn(best.id, true);
+}
+async function delAnn(id, quiet){
+  const a = S.annotations.find(x=>x.id===id); if(!a) return;
+  try{ await dbDel('annotations', id); }catch(e){ return; }
+  if(V.open){ drawAnns(a.page-1); refreshRecaps(); } else render();
+  if(!quiet) toast('Supprimé');
+}
+function addNote(i, pt){
+  openForm({ title:'Nouvelle note', submit:'Ajouter', fields:[ {name:'texte', label:'Ta note', type:'textarea', rows:4, required:true, placeholder:'ex : à savoir par cœur pour le partiel'} ],
+    onSubmit: async v => { await dbSave('annotations', null, { document_id:V.doc.id, page:i+1, type:'note', couleur:'#2563eb', zones:{ x:pt[0], y:pt[1] }, texte:v.texte });
+      drawAnns(i); refreshRecaps(); } });
+}
+function pinClick(id){ if(V.tool==='gomme') delAnn(id, true); else annInfo(id); }
+function annInfo(id){
+  const a = S.annotations.find(x=>x.id===id); if(!a) return;
+  const isHl = a.type==='urgent' || a.type==='surlignage';
+  openForm({ title: a.type==='note' ? 'Note' : (ANN_STYLE[a.type]?.label || 'Annotation') + ' · p.'+a.page,
+    intro: isHl ? 'Texte repris dans le récap (corrige-le ou donne un titre si la zone est une image).' : '',
+    fields: [ ...(a.type!=='encre' ? [{name:'texte', label: a.type==='note'?'Ta note':'Texte', type:'textarea', rows:3, value:a.texte}] : []),
+              ...(isHl ? [{name:'type', label:'Couleur', type:'select', options:['Urgent (rouge)','Surligné (jaune)'], value: a.type==='urgent'?'Urgent (rouge)':'Surligné (jaune)'}] : []) ],
+    onSubmit: async v => {
+      const upd = {}; if('texte' in v) upd.texte = v.texte;
+      if(isHl){ upd.type = v.type.startsWith('Urgent') ? 'urgent' : 'surlignage'; upd.couleur = ANN_STYLE[upd.type].color; }
+      await dbSave('annotations', a, upd); if(V.open){ drawAnns(a.page-1); refreshRecaps(); } },
+    onDelete: async () => { await dbDel('annotations', a.id); if(V.open){ drawAnns(a.page-1); refreshRecaps(); } } });
 }
 
 // ================= EMPLOI DU TEMPS =================
