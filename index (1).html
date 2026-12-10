@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0b1220">
+<title>MedHub</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{
+  --bg:#0b1220; --card:#121a2b; --card2:#0f1626; --line:#223049; --text:#e6ecf5;
+  --muted:#8a99b3; --blue:#3b82f6; --green:#22c55e; --red:#ef4444; --amber:#f59e0b;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.4}
+.hidden{display:none!important}
+button{font:inherit;color:inherit;cursor:pointer}
+input,select,textarea{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);
+  border-radius:10px;padding:10px 12px;width:100%}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--blue);outline-offset:-1px}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:9px 14px;font-weight:600;font-size:14px}
+.btn:hover{border-color:#36507a}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.danger{color:#fca5a5;border-color:#5b2330}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.sm{padding:5px 10px;font-size:13px}
+.icon{background:none;border:none;padding:6px;border-radius:8px;color:var(--muted);font-size:14px}
+.icon:hover{background:var(--card2);color:var(--text)}
+.muted{color:var(--muted)}
+.wrap{max-width:1200px;margin:0 auto;padding:16px}
+
+/* Connexion */
+#auth{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+.auth-box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:28px;width:100%;max-width:380px}
+.auth-box h1{margin:0 0 4px;font-size:26px}
+.auth-box form{display:grid;gap:12px;margin-top:20px}
+#auth-msg{font-size:13px;min-height:18px}
+
+/* En-tête */
+header.top{position:sticky;top:0;z-index:10;background:rgba(11,18,32,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.top-inner{max-width:1200px;margin:0 auto;padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.brand{font-weight:800;font-size:19px;margin-right:auto}
+.brand small{font-weight:500;font-size:12px;margin-left:8px}
+.sync{font-size:12px;color:var(--muted)}
+.sync.ok::before{content:"● ";color:var(--green)}
+.sync.busy::before{content:"● ";color:var(--amber)}
+.sync.err::before{content:"● ";color:var(--red)}
+nav.tabs{display:flex;gap:4px;overflow-x:auto;width:100%;padding-bottom:2px}
+.tab{background:none;border:none;padding:9px 14px;border-radius:10px;color:var(--muted);font-weight:600;white-space:nowrap}
+.tab.active{background:var(--blue);color:#fff}
+
+/* Cartes */
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.grid2{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+.toolbar h2{margin:0 auto 0 0;font-size:20px}
+h2.sec{font-size:16px;margin:0 0 12px}
+.empty{color:var(--muted);font-style:italic;font-size:14px;padding:8px 0}
+.item{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.item:first-of-type{border-top:none}
+.badge{font-size:11px;font-weight:800;padding:2px 7px;border-radius:6px;background:#1c2a44;color:#93c5fd;text-transform:uppercase}
+.badge.ED,.badge.TD,.badge.TP{background:#10342a;color:#6ee7b7}
+.badge.Examen{background:#3b1520;color:#fca5a5}
+.badge.Haute{background:#3b1520;color:#fca5a5}
+.badge.Moyenne{background:#3a2a0e;color:#fcd34d}
+.badge.Basse{background:#1c2a44;color:#93c5fd}
+
+/* Suivi */
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin-bottom:14px}
+.legend span b{display:inline-block;min-width:16px;text-align:center}
+.bloc{margin-bottom:18px}
+.bloc-head,.mat-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bloc-head h2{margin:0 auto 0 0;font-size:19px}
+.mat{margin-top:14px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.mat-head h3{margin:0 auto 0 0;font-size:16px}
+.pill{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:none;color:var(--muted)}
+.pill.on{border-color:#1f6b45;color:#86efac;background:#0d2a1d}
+.crow{display:grid;grid-template-columns:78px minmax(120px,1.2fr) 2fr auto 74px;gap:8px;align-items:center;
+  padding:7px 0;border-top:1px solid var(--line)}
+.crow:first-child{border-top:none}
+.crow .num{font-weight:700;font-size:13px;color:#93c5fd}
+.crow .ttl{cursor:pointer;font-size:14px}
+.crow .ttl:hover{text-decoration:underline}
+.marks{display:flex;flex-wrap:wrap;gap:3px}
+.mk{font-weight:800;font-size:14px;min-width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid;border-radius:6px;cursor:pointer;background:transparent;padding:0 4px}
+.addmk{width:34px;height:34px;border-radius:9px;border:1px dashed #3a4f75;background:none;color:#93c5fd;font-size:18px;font-weight:700}
+.addmk:hover{background:#13213a}
+.last{font-size:12px;color:var(--muted);text-align:right}
+.last.old{color:#fca5a5}
+@media (max-width:700px){
+  .crow{grid-template-columns:64px 1fr auto;grid-template-areas:"num ttl add" "mk mk last"}
+  .crow .num{grid-area:num}.crow .ttl{grid-area:ttl}.crow .marks{grid-area:mk}.crow .addmk{grid-area:add}.crow .last{grid-area:last}
+}
+.pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:12px}
+.pickbtn{display:flex;align-items:center;gap:10px;text-align:left;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card2)}
+.pickbtn b{font-size:20px;color:var(--c);min-width:24px;text-align:center}
+.pickbtn:hover{border-color:var(--c)}
+
+/* Planning */
+.week{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.day{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;min-height:180px}
+.day.today{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue) inset}
+.day-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:8px}
+.day-head b{text-transform:uppercase;font-size:13px;color:#93c5fd}
+.slot{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:6px;cursor:pointer;font-size:13px}
+.slot:hover{border-color:#36507a}
+.slot .t{font-weight:700;margin:3px 0}
+.slot .h{color:var(--muted);font-size:12px}
+
+/* Deadlines & mémos */
+.dl{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:8px}
+.dl.urgent{border-color:#7f1d1d;background:#1a1016}
+.dl.done{opacity:.55}.dl.done .dl-t{text-decoration:line-through}
+.dl-t{font-weight:700;cursor:pointer}
+.dl .when{font-size:13px;color:var(--muted)}
+.dl.urgent .when{color:#fca5a5;font-weight:600}
+.check{width:26px;height:26px;border-radius:8px;border:2px solid #3a4f75;background:none;flex:none;color:var(--green);font-weight:900}
+.memos{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.memo{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer}
+.memo h3{margin:0 0 6px;font-size:15px}
+.memo p{margin:0;white-space:pre-wrap;font-size:14px;color:#cbd5e1}
+.memo small{display:block;margin-top:8px;color:var(--muted)}
+
+/* Fenêtre modale */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:14px;z-index:50}
+.modal-box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;width:100%;max-width:520px;max-height:92vh;overflow:auto}
+.modal-box h3{margin:0 0 6px}
+.fl{display:block;margin-top:12px}
+.fl span{display:block;font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;margin-bottom:5px}
+.actions{display:flex;gap:8px;align-items:center;margin-top:18px}
+.actions .sp{flex:1}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1e293b;border:1px solid var(--line);
+  padding:10px 16px;border-radius:12px;font-size:14px;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}
+#toast.show{opacity:1}
+#toast.err{border-color:#7f1d1d;color:#fecaca}
+.leg-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.leg-row b{font-size:20px;min-width:28px;text-align:center}
+</style>
+</head>
+<body>
+
+<!-- CONNEXION -->
+<div id="auth" class="hidden">
+  <div class="auth-box">
+    <h1>MedHub</h1>
+    <div class="muted">Ton espace d'études, synchronisé PC et tablette.</div>
+    <form id="auth-form">
+      <input id="auth-email" type="email" placeholder="Adresse email" autocomplete="email" required>
+      <input id="auth-pass" type="password" placeholder="Mot de passe (6 caractères min.)" autocomplete="current-password" required minlength="6">
+      <button class="btn primary" type="submit">Se connecter</button>
+      <button class="btn" type="button" id="auth-signup">Créer mon compte</button>
+      <div id="auth-msg" class="muted"></div>
+    </form>
+  </div>
+</div>
+
+<!-- APPLI -->
+<div id="app" class="hidden">
+  <header class="top">
+    <div class="top-inner">
+      <div class="brand">MedHub <small class="muted" id="who"></small></div>
+      <span class="sync" id="sync"></span>
+      <button class="btn sm" onclick="loadAll(true)" title="Recharger les données">⟳</button>
+      <button class="btn sm ghost" onclick="logout()">Déconnexion</button>
+      <nav class="tabs">
+        <button class="tab" data-tab="accueil" onclick="go('accueil')">🏠 Accueil</button>
+        <button class="tab" data-tab="suivi" onclick="go('suivi')">📊 Suivi des cours</button>
+        <button class="tab" data-tab="planning" onclick="go('planning')">📅 Emploi du temps</button>
+        <button class="tab" data-tab="deadlines" onclick="go('deadlines')">⏳ Deadlines</button>
+        <button class="tab" data-tab="memos" onclick="go('memos')">💡 Mémos</button>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap" id="view"></main>
+</div>
+
+<div id="modal" class="modal hidden" onclick="if(event.target===this)closeModal()"><div class="modal-box" id="modal-box"></div></div>
+<div id="toast"></div>
+
+<script>
+// ================= CONFIGURATION =================
+const SUPABASE_URL = 'https://zzcifmqcoslkezstvqbr.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_5k0J1VIYHdiBy1uEpSoQag_JgdncA73';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const DEFAULT_LEGENDE = [
+  {symbole:'X',  signification:'Ronéo lue',                        couleur:'#22c55e', ordre:1},
+  {symbole:'O',  signification:'Fiche faite',                      couleur:'#3b82f6', ordre:2},
+  {symbole:'◇',  signification:'TD fait',                          couleur:'#a855f7', ordre:3},
+  {symbole:'+',  signification:'Résumé / fiche de révision lu',    couleur:'#f59e0b', ordre:4},
+  {symbole:'\\', signification:'Relecture rapide des surlignages', couleur:'#94a3b8', ordre:5},
+  {symbole:'A',  signification:'Annale faite',                     couleur:'#ef4444', ordre:6},
+];
+const JOURS = ['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
+const TYPES_CRENEAU = ['CM','ED','TD','TP','Examen','Autre'];
+const PRIORITES = ['Basse','Moyenne','Haute'];
+const TABLES = ['blocs','matieres','cours','legende','passages','creneaux','deadlines','memos'];
+
+// ================= PETITS OUTILS =================
+const store = {
+  get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } },
+  set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+};
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function pad(n){ return String(n).padStart(2,'0'); }
+function ymd(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+function parseYmd(s){ const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); }
+function startOfDay(d){ return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+function addDays(d,n){ const x = new Date(d); x.setDate(x.getDate()+n); return x; }
+function monday(d){ const x = startOfDay(d); const wd = (x.getDay()+6)%7; return addDays(x,-wd); }
+function ddmm(d){ return pad(d.getDate())+'/'+pad(d.getMonth()+1); }
+function ddmmyyyy(d){ return ddmm(d)+'/'+d.getFullYear(); }
+function hm(t){ return (t||'').slice(0,5).replace(':','h'); }
+function daysFromToday(dateObj){ return Math.round((startOfDay(dateObj) - startOfDay(new Date()))/864e5); }
+function sinceLabel(iso){
+  const n = -daysFromToday(new Date(iso));
+  if(n<=0) return "aujourd'hui"; if(n===1) return 'hier'; return 'il y a '+n+' j';
+}
+function dueLabel(s){
+  const n = daysFromToday(parseYmd(s));
+  if(n<0) return 'en retard de '+(-n)+' j'; if(n===0) return "aujourd'hui"; if(n===1) return 'demain'; return 'dans '+n+' j';
+}
+function toast(msg, err){
+  const t = document.getElementById('toast'); t.textContent = msg; t.className = 'show'+(err?' err':'');
+  clearTimeout(toast._t); toast._t = setTimeout(()=>t.className='', err?5000:2200);
+}
+function setSync(state, txt){ const el = document.getElementById('sync'); el.className = 'sync '+state; el.textContent = txt; }
+async function q(promise){
+  const { data, error } = await promise;
+  if(error){ setSync('err','erreur'); toast('Erreur : '+error.message, true); throw error; }
+  return data;
+}
+function byOrder(a,b){ return (a.ordre??0)-(b.ordre??0) || String(a.created_at||'').localeCompare(String(b.created_at||'')); }
+
+// ================= ÉTAT =================
+const S = {
+  user:null, tab: store.get('medhub_tab') || 'accueil',
+  semestre: store.get('medhub_sem') || 'S4',
+  weekStart: monday(new Date()), showDone:false, loadedAt:0,
+  blocs:[], matieres:[], cours:[], legende:[], passages:[], creneaux:[], deadlines:[], memos:[]
+};
+
+// ================= CONNEXION =================
+function showAuth(){ document.getElementById('auth').classList.remove('hidden'); document.getElementById('app').classList.add('hidden'); }
+function showApp(){
+  document.getElementById('auth').classList.add('hidden'); document.getElementById('app').classList.remove('hidden');
+  document.getElementById('who').textContent = S.user?.email || '';
+}
+document.getElementById('auth-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const msg = document.getElementById('auth-msg'); msg.textContent = 'Connexion…';
+  const { error } = await sb.auth.signInWithPassword({
+    email: document.getElementById('auth-email').value.trim(),
+    password: document.getElementById('auth-pass').value
+  });
+  msg.textContent = error ? (error.message.includes('Email not confirmed')
+    ? "Ton email n'est pas encore confirmé : clique sur le lien reçu par mail."
+    : 'Email ou mot de passe incorrect.') : '';
+});
+document.getElementById('auth-signup').addEventListener('click', async () => {
+  const email = document.getElementById('auth-email').value.trim();
+  const password = document.getElementById('auth-pass').value;
+  const msg = document.getElementById('auth-msg');
+  if(!email || password.length < 6){ msg.textContent = 'Entre ton email et un mot de passe de 6 caractères minimum.'; return; }
+  msg.textContent = 'Création du compte…';
+  const { data, error } = await sb.auth.signUp({ email, password, options:{ emailRedirectTo: location.origin + location.pathname } });
+  if(error){ msg.textContent = 'Erreur : '+error.message; return; }
+  msg.textContent = data.session ? '' : 'Compte créé ! Clique sur le lien reçu par mail, puis reviens te connecter ici.';
+});
+async function logout(){ await sb.auth.signOut(); }
+
+sb.auth.onAuthStateChange((event, session) => {
+  const u = session?.user || null;
+  if(u && (!S.user || S.user.id !== u.id)){ S.user = u; showApp(); setTimeout(()=>loadAll(), 0); }
+  else if(!u){ S.user = null; showAuth(); }
+});
+
+// ================= CHARGEMENT / SYNCHRO =================
+async function fetchAll(table){
+  let out = [], from = 0;
+  for(;;){
+    const d = await q(sb.from(table).select('*').order('id').range(from, from+999));
+    out = out.concat(d); if(d.length < 1000) break; from += 1000;
+  }
+  return out;
+}
+async function loadAll(manual){
+  if(!S.user) return;
+  setSync('busy','synchro…');
+  try{
+    const res = await Promise.all(TABLES.map(fetchAll));
+    TABLES.forEach((t,i) => S[t] = res[i]);
+    if(!S.legende.length){ S.legende = await q(sb.from('legende').insert(DEFAULT_LEGENDE).select()); }
+    ['blocs','matieres','cours','legende'].forEach(t => S[t].sort(byOrder));
+    S.loadedAt = Date.now();
+    setSync('ok','synchronisé'); if(manual) toast('Données à jour');
+    render();
+  }catch(e){ console.error(e); }
+}
+// Quand tu reviens sur l'onglet (ex : passage PC ↔ tablette), on recharge les données
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState==='visible' && S.user && Date.now()-S.loadedAt > 15000 && document.getElementById('modal').classList.contains('hidden')) loadAll();
+});
+
+// Enregistrement générique
+async function dbSave(table, row, vals){
+  if(row){ const [r] = await q(sb.from(table).update(vals).eq('id', row.id).select()); Object.assign(row, r); return row; }
+  const [r] = await q(sb.from(table).insert(vals).select()); S[table].push(r); return r;
+}
+async function dbDel(table, id){
+  await q(sb.from(table).delete().eq('id', id));
+  S[table] = S[table].filter(x => x.id !== id);
+}
+
+// ================= NAVIGATION & FENÊTRES =================
+function go(tab){ S.tab = tab; store.set('medhub_tab', tab); render(); window.scrollTo(0,0); }
+function render(){
+  if(!S.user) return;
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
+  const views = { accueil:viewAccueil, suivi:viewSuivi, planning:viewPlanning, deadlines:viewDeadlines, memos:viewMemos };
+  document.getElementById('view').innerHTML = (views[S.tab] || viewAccueil)();
+}
+function openModal(html){ document.getElementById('modal-box').innerHTML = html; document.getElementById('modal').classList.remove('hidden'); }
+function closeModal(){ document.getElementById('modal').classList.add('hidden'); document.getElementById('modal-box').innerHTML=''; }
+document.addEventListener('keydown', e => { if(e.key==='Escape') closeModal(); });
+
+function fieldHtml(f){
+  const v = f.value ?? '';
+  const open = `<label class="fl"><span>${esc(f.label)}</span>`;
+  if(f.type==='textarea') return open+`<textarea name="${f.name}" rows="${f.rows||4}" placeholder="${esc(f.placeholder||'')}">${esc(v)}</textarea></label>`;
+  if(f.type==='select')   return open+`<select name="${f.name}">${f.options.map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
+  return open+`<input name="${f.name}" type="${f.type||'text'}" value="${esc(v)}" placeholder="${esc(f.placeholder||'')}"></label>`;
+}
+function openForm({title, intro, fields, submit='Enregistrer', onSubmit, onDelete}){
+  openModal(`<h3>${esc(title)}</h3>${intro?`<div class="muted" style="font-size:13px">${intro}</div>`:''}
+    <form id="mf">${fields.map(fieldHtml).join('')}
+      <div class="actions">${onDelete?'<button type="button" class="btn danger" id="mf-del">Supprimer</button>':''}
+        <span class="sp"></span><button type="button" class="btn ghost" onclick="closeModal()">Annuler</button>
+        <button class="btn primary" type="submit">${esc(submit)}</button></div></form>`);
+  const form = document.getElementById('mf');
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const vals = {};
+    for(const f of fields){
+      vals[f.name] = form.elements[f.name].value.trim();
+      if(f.required && !vals[f.name]){ toast('À remplir : '+f.label, true); return; }
+    }
+    try{ await onSubmit(vals); closeModal(); render(); }catch(err){ console.error(err); }
+  };
+  if(onDelete) document.getElementById('mf-del').onclick = async () => {
+    if(!confirm('Supprimer définitivement ?')) return;
+    try{ await onDelete(); closeModal(); render(); }catch(err){ console.error(err); }
+  };
+  const first = form.querySelector('input,textarea,select');
+  if(first && window.matchMedia('(pointer:fine)').matches) first.focus();
+}
+
+// ================= INDEX UTILES =================
+function indexes(){
+  const mat = Object.fromEntries(S.matieres.map(m=>[m.id,m]));
+  const bloc = Object.fromEntries(S.blocs.map(b=>[b.id,b]));
+  const leg = Object.fromEntries(S.legende.map(l=>[l.symbole,l]));
+  const pass = {};
+  for(const p of S.passages){ (pass[p.cours_id] ||= []).push(p); }
+  for(const k in pass) pass[k].sort((a,b)=>a.fait_le.localeCompare(b.fait_le));
+  return { mat, bloc, leg, pass };
+}
+
+// ================= ACCUEIL =================
+function viewAccueil(){
+  const today = ymd(new Date()), tomorrow = ymd(addDays(new Date(),1));
+  const slots = d => S.creneaux.filter(c=>c.jour===d).sort((a,b)=>a.debut.localeCompare(b.debut));
+  const slotList = list => list.length ? list.map(c=>`<div class="item"><span class="badge ${esc(c.type)}">${esc(c.type)}</span>
+      <div><div style="font-weight:600">${esc(c.titre)}</div><div class="muted" style="font-size:13px">${hm(c.debut)} – ${hm(c.fin)}${c.salle?' · '+esc(c.salle):''}</div></div></div>`).join('')
+    : '<div class="empty">Rien de prévu.</div>';
+
+  const dls = S.deadlines.filter(d=>!d.faite && daysFromToday(parseYmd(d.echeance)) <= 14).sort((a,b)=>a.echeance.localeCompare(b.echeance));
+
+  const { mat, bloc, pass } = indexes();
+  const arevoir = S.cours.filter(c => { const m = mat[c.matiere_id]; return m && bloc[m.bloc_id]?.semestre === S.semestre && pass[c.id]; })
+    .map(c => ({ c, m: mat[c.matiere_id], last: pass[c.id][pass[c.id].length-1].fait_le }))
+    .filter(x => -daysFromToday(new Date(x.last)) >= 7)
+    .sort((a,b)=>a.last.localeCompare(b.last)).slice(0,8);
+
+  return `<div class="grid2">
+    <div class="card"><h2 class="sec">📅 Aujourd'hui</h2>${slotList(slots(today))}
+      <h2 class="sec" style="margin-top:18px">Demain</h2>${slotList(slots(tomorrow))}</div>
+    <div class="card"><h2 class="sec">⏳ Deadlines des 14 prochains jours</h2>
+      ${dls.length ? dls.map(d=>{ const n=daysFromToday(parseYmd(d.echeance)); return `<div class="item">
+        <span class="badge ${esc(d.priorite)}">${esc(d.priorite)}</span><div style="flex:1;font-weight:600">${esc(d.titre)}</div>
+        <span style="font-size:13px;${n<=2?'color:#fca5a5;font-weight:700':'color:var(--muted)'}">${dueLabel(d.echeance)}</span></div>`; }).join('')
+      : '<div class="empty">Aucune deadline proche.</div>'}</div>
+    <div class="card"><h2 class="sec">🔁 À revoir (${esc(S.semestre)}) — pas touché depuis 7 jours ou plus</h2>
+      ${arevoir.length ? arevoir.map(x=>`<div class="item" style="cursor:pointer" onclick="go('suivi')">
+        <span class="badge">${esc(x.m.nom)}</span><div style="flex:1"><b>${esc(x.c.numero)}</b> ${esc(x.c.titre)}</div>
+        <span class="muted" style="font-size:13px">${sinceLabel(x.last)}</span></div>`).join('')
+      : '<div class="empty">Rien à signaler. Les cours apparaissent ici quand ton dernier passage date d\'une semaine ou plus.</div>'}</div>
+  </div>`;
+}
+
+// ================= SUIVI DES COURS =================
+function semestres(){ return [...new Set([S.semestre, ...S.blocs.map(b=>b.semestre)])].sort(); }
+function setSem(v){
+  if(v==='__new'){ const n = prompt('Nom du semestre (ex : S5) :'); if(!n){ render(); return; } v = n.trim(); }
+  S.semestre = v; store.set('medhub_sem', v); render();
+}
+function viewSuivi(){
+  const { leg, pass } = indexes();
+  const blocs = S.blocs.filter(b=>b.semestre===S.semestre);
+  const legendHtml = S.legende.map(l=>`<span><b style="color:${esc(l.couleur)}">${esc(l.symbole)}</b> ${esc(l.signification)}</span>`).join('');
+
+  const rowHtml = c => {
+    const ps = pass[c.id] || [];
+    const last = ps.length ? ps[ps.length-1].fait_le : null;
+    const old = last && -daysFromToday(new Date(last)) >= 14;
+    return `<div class="crow">
+      <div class="num">${esc(c.numero)}</div>
+      <div class="ttl" onclick="formCours('${c.id}')" title="Modifier">${esc(c.titre) || '<span class="muted">(sans titre)</span>'}</div>
+      <div class="marks">${ps.map(p=>{ const l = leg[p.symbole]; const col = l ? l.couleur : '#64748b';
+        return `<button class="mk" style="color:${esc(col)};border-color:${esc(col)}66" onclick="markInfo('${p.id}')" title="${esc(l?l.signification:p.symbole)} – ${ddmmyyyy(new Date(p.fait_le))}">${esc(p.symbole)}</button>`; }).join('')}</div>
+      <button class="addmk" onclick="pickMark('${c.id}')" title="Ajouter un passage">＋</button>
+      <div class="last ${old?'old':''}">${last ? sinceLabel(last) : ''}</div>
+    </div>`;
+  };
+
+  const blocsHtml = blocs.map(b => {
+    const mats = S.matieres.filter(m=>m.bloc_id===b.id);
+    return `<section class="card bloc">
+      <div class="bloc-head"><h2>${esc(b.nom)}</h2>
+        <button class="btn sm" onclick="formMatiere(null,'${b.id}')">+ Matière</button>
+        <button class="icon" onclick="formBloc('${b.id}')" title="Modifier le bloc">✏️</button></div>
+      ${mats.length ? '' : '<div class="empty">Ajoute une matière (Anatomie, Physiologie…).</div>'}
+      ${mats.map(m => { const cs = S.cours.filter(c=>c.matiere_id===m.id); return `<div class="mat">
+        <div class="mat-head"><h3>${esc(m.nom)}</h3>
+          <button class="pill ${m.cours_fini?'on':''}" onclick="toggleFini('${m.id}')">${m.cours_fini?'✓ cours fini':'cours en cours'}</button>
+          <button class="btn sm" onclick="formCoursBulk('${m.id}')">+ Cours</button>
+          <button class="icon" onclick="formMatiere('${m.id}')" title="Modifier la matière">✏️</button></div>
+        <div>${cs.length ? cs.map(rowHtml).join('') : '<div class="empty">Aucun cours pour l\'instant.</div>'}</div>
+      </div>`; }).join('')}
+    </section>`;
+  }).join('');
+
+  return `<div class="toolbar"><h2>Suivi des cours</h2>
+      <select style="width:auto" onchange="setSem(this.value)">${semestres().map(s=>`<option ${s===S.semestre?'selected':''}>${esc(s)}</option>`).join('')}<option value="__new">+ Autre semestre…</option></select>
+      <button class="btn" onclick="openLegende()">Légende</button>
+      <button class="btn primary" onclick="formBloc()">+ Bloc</button></div>
+    <div class="legend">${legendHtml}</div>
+    ${blocsHtml || `<div class="card"><div class="empty">Aucun bloc pour ${esc(S.semestre)}. Commence par « + Bloc » (ex : Bloc Cardio-Vasculaire), puis ajoute ses matières et ses cours.</div></div>`}`;
+}
+
+function formBloc(id){
+  const b = id ? S.blocs.find(x=>x.id===id) : null;
+  openForm({ title: b?'Modifier le bloc':'Nouveau bloc',
+    fields:[ {name:'nom', label:'Nom du bloc', value:b?.nom, placeholder:'ex : Bloc Cardio-Vasculaire', required:true},
+             {name:'semestre', label:'Semestre', value:b?.semestre || S.semestre, required:true} ],
+    onSubmit: async v => { await dbSave('blocs', b, b ? v : {...v, ordre:S.blocs.length}); if(v.semestre!==S.semestre){ S.semestre=v.semestre; store.set('medhub_sem',v.semestre); } },
+    onDelete: b ? async () => { await dbDel('blocs', b.id); await loadAll(); } : null });
+}
+function formMatiere(id, blocId){
+  const m = id ? S.matieres.find(x=>x.id===id) : null;
+  openForm({ title: m?'Modifier la matière':'Nouvelle matière',
+    fields:[ {name:'nom', label:'Nom de la matière', value:m?.nom, placeholder:'ex : Anatomie', required:true} ],
+    onSubmit: async v => { await dbSave('matieres', m, m ? v : {...v, bloc_id:blocId, ordre:S.matieres.length}); },
+    onDelete: m ? async () => { await dbDel('matieres', m.id); await loadAll(); } : null });
+}
+async function toggleFini(id){
+  const m = S.matieres.find(x=>x.id===id);
+  await dbSave('matieres', m, { cours_fini: !m.cours_fini }); render();
+}
+function formCoursBulk(matiereId){
+  openForm({ title:'Ajouter des cours', submit:'Ajouter',
+    intro:'Un cours par ligne, sous la forme <b>numéro : titre</b>. Tu peux en coller plusieurs d\'un coup.',
+    fields:[ {name:'lignes', label:'Cours', type:'textarea', rows:7, required:true,
+              placeholder:'CM 1&2 : Le cœur de base\nCM 3&4 : Vaisseaux\nCM 5&6 : Rapports'} ],
+    onSubmit: async v => {
+      const base = S.cours.filter(c=>c.matiere_id===matiereId).length;
+      const rows = v.lignes.split('\n').map(l=>l.trim()).filter(Boolean).map((l,i) => {
+        const k = l.indexOf(':');
+        return { matiere_id:matiereId, ordre: base+i,
+                 numero: (k>=0 ? l.slice(0,k) : l).replace(/^[-•]\s*/,'').trim(),
+                 titre: k>=0 ? l.slice(k+1).trim() : '' };
+      });
+      const r = await q(sb.from('cours').insert(rows).select()); S.cours.push(...r); S.cours.sort(byOrder);
+      toast(r.length+' cours ajouté'+(r.length>1?'s':''));
+    }});
+}
+function formCours(id){
+  const c = S.cours.find(x=>x.id===id);
+  openForm({ title:'Modifier le cours',
+    fields:[ {name:'numero', label:'Numéro', value:c.numero, required:true}, {name:'titre', label:'Titre', value:c.titre} ],
+    onSubmit: async v => { await dbSave('cours', c, v); },
+    onDelete: async () => { await dbDel('cours', c.id); S.passages = S.passages.filter(p=>p.cours_id!==c.id); } });
+}
+function pickMark(coursId){
+  const c = S.cours.find(x=>x.id===coursId);
+  openModal(`<h3>${esc(c.numero)} ${esc(c.titre)}</h3><div class="muted" style="font-size:13px">Qu'est-ce que tu viens de faire sur ce cours ?</div>
+    <label class="fl"><span>Date</span><input type="date" id="pm-date" value="${ymd(new Date())}"></label>
+    <div class="pick">${S.legende.map((l,i)=>`<button class="pickbtn" style="--c:${esc(l.couleur)}" onclick="addMark('${coursId}',${i})"><b>${esc(l.symbole)}</b><span>${esc(l.signification)}</span></button>`).join('')}</div>
+    <div class="actions"><span class="sp"></span><button class="btn ghost" onclick="closeModal()">Annuler</button></div>`);
+}
+async function addMark(coursId, i){
+  const l = S.legende[i]; const d = document.getElementById('pm-date').value;
+  const fait_le = (!d || d===ymd(new Date())) ? new Date().toISOString() : new Date(...(d.split('-').map((n,k)=>k===1?n-1:+n)), 12).toISOString();
+  closeModal();
+  try{ await dbSave('passages', null, { cours_id:coursId, symbole:l.symbole, fait_le }); render(); toast(l.symbole+' ajouté'); }catch(e){}
+}
+function markInfo(pid){
+  const p = S.passages.find(x=>x.id===pid); const l = S.legende.find(x=>x.symbole===p.symbole);
+  const c = S.cours.find(x=>x.id===p.cours_id); const d = new Date(p.fait_le);
+  openModal(`<h3><span style="color:${esc(l?l.couleur:'#64748b')}">${esc(p.symbole)}</span> ${esc(l?l.signification:'')}</h3>
+    <div class="muted">${esc(c?.numero)} ${esc(c?.titre)}<br>Le ${ddmmyyyy(d)} à ${pad(d.getHours())}h${pad(d.getMinutes())} (${sinceLabel(p.fait_le)})</div>
+    <div class="actions"><button class="btn danger" onclick="delMark('${pid}')">Supprimer ce passage</button><span class="sp"></span><button class="btn" onclick="closeModal()">Fermer</button></div>`);
+}
+async function delMark(pid){ closeModal(); try{ await dbDel('passages', pid); render(); }catch(e){} }
+
+function openLegende(){
+  openModal(`<h3>Légende</h3><div class="muted" style="font-size:13px">Les symboles que tu ajoutes dans la grille.</div>
+    <div style="margin-top:10px">${S.legende.map(l=>`<div class="leg-row"><b style="color:${esc(l.couleur)}">${esc(l.symbole)}</b><div style="flex:1">${esc(l.signification)}</div>
+      <button class="icon" onclick="formLegende('${l.id}')">✏️</button></div>`).join('')}</div>
+    <div class="actions"><button class="btn" onclick="formLegende()">+ Ajouter un symbole</button><span class="sp"></span><button class="btn" onclick="closeModal()">Fermer</button></div>`);
+}
+function formLegende(id){
+  const l = id ? S.legende.find(x=>x.id===id) : null;
+  openForm({ title: l?'Modifier le symbole':'Nouveau symbole',
+    intro: l ? 'Changer le symbole ne modifie pas les passages déjà enregistrés.' : '',
+    fields:[ {name:'symbole', label:'Symbole', value:l?.symbole, placeholder:'ex : Q', required:true},
+             {name:'signification', label:'Signification', value:l?.signification, placeholder:'ex : QCM fait', required:true},
+             {name:'couleur', label:'Couleur', type:'color', value:l?.couleur || '#22c55e'} ],
+    onSubmit: async v => { await dbSave('legende', l, l ? v : {...v, ordre:S.legende.length+1}); S.legende.sort(byOrder); },
+    onDelete: l ? async () => { await dbDel('legende', l.id); } : null });
+}
+
+// ================= EMPLOI DU TEMPS =================
+function moveWeek(n){ S.weekStart = n===0 ? monday(new Date()) : addDays(S.weekStart, 7*n); render(); }
+function viewPlanning(){
+  const start = S.weekStart, today = ymd(new Date());
+  const hasSunday = S.creneaux.some(c=>c.jour===ymd(addDays(start,6)));
+  const days = [...Array(hasSunday?7:6).keys()].map(i=>addDays(start,i));
+  return `<div class="toolbar"><h2>Semaine du ${ddmm(start)} au ${ddmm(addDays(start, hasSunday?6:5))}</h2>
+      <button class="btn" onclick="moveWeek(-1)">◀</button><button class="btn" onclick="moveWeek(0)">Cette semaine</button><button class="btn" onclick="moveWeek(1)">▶</button>
+      <button class="btn primary" onclick="formCreneau()">+ Créneau</button></div>
+    <div class="week">${days.map((d,i)=>{ const ds = ymd(d); const list = S.creneaux.filter(c=>c.jour===ds).sort((a,b)=>a.debut.localeCompare(b.debut));
+      return `<div class="day ${ds===today?'today':''}"><div class="day-head"><b>${JOURS[i]}</b>
+          <span><span class="muted" style="font-size:12px">${ddmm(d)}</span> <button class="icon" onclick="formCreneau(null,'${ds}')" title="Ajouter ce jour-là">＋</button></span></div>
+        ${list.length ? list.map(c=>`<div class="slot" onclick="formCreneau('${c.id}')"><div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="badge ${esc(c.type)}">${esc(c.type)}</span><span class="h">${hm(c.debut)} – ${hm(c.fin)}</span></div>
+            <div class="t">${esc(c.titre)}</div>${c.salle?`<div class="h">📍 ${esc(c.salle)}</div>`:''}</div>`).join('')
+          : '<div class="empty" style="text-align:center">Pas de cours</div>'}</div>`; }).join('')}</div>`;
+}
+function formCreneau(id, jour){
+  const c = id ? S.creneaux.find(x=>x.id===id) : null;
+  openForm({ title: c?'Modifier le créneau':'Nouveau créneau',
+    fields:[ {name:'titre', label:'Intitulé', value:c?.titre, placeholder:'ex : CM 5&6 Appareil respiratoire – Anatomie', required:true},
+             {name:'jour', label:'Date', type:'date', value:c?.jour || jour || ymd(new Date()), required:true},
+             {name:'debut', label:'Début', type:'time', value:c ? c.debut.slice(0,5) : '08:00', required:true},
+             {name:'fin', label:'Fin', type:'time', value:c ? c.fin.slice(0,5) : '10:00', required:true},
+             {name:'type', label:'Type', type:'select', options:TYPES_CRENEAU, value:c?.type || 'CM'},
+             {name:'salle', label:'Salle / amphi', value:c?.salle, placeholder:'ex : Amphi A, CHU Rangueil'} ],
+    onSubmit: async v => { if(v.fin <= v.debut){ toast("L'heure de fin doit être après le début", true); throw new Error('heures'); } await dbSave('creneaux', c, v); },
+    onDelete: c ? async () => { await dbDel('creneaux', c.id); } : null });
+}
+
+// ================= DEADLINES =================
+function viewDeadlines(){
+  const pending = S.deadlines.filter(d=>!d.faite).sort((a,b)=>a.echeance.localeCompare(b.echeance));
+  const done = S.deadlines.filter(d=>d.faite).sort((a,b)=>b.echeance.localeCompare(a.echeance));
+  const card = d => { const n = daysFromToday(parseYmd(d.echeance)); const urgent = !d.faite && (n<=2 || (d.priorite==='Haute' && n<=7));
+    return `<div class="dl ${urgent?'urgent':''} ${d.faite?'done':''}">
+      <button class="check" onclick="toggleDl('${d.id}')" title="Marquer comme fait">${d.faite?'✓':''}</button>
+      <div style="flex:1"><div class="dl-t" onclick="formDeadline('${d.id}')">${esc(d.titre)}</div>
+        <div class="when">${ddmmyyyy(parseYmd(d.echeance))} · ${d.faite?'fait':dueLabel(d.echeance)}</div></div>
+      <span class="badge ${esc(d.priorite)}">${esc(d.priorite)}</span></div>`; };
+  return `<div class="toolbar"><h2>Deadlines</h2><button class="btn primary" onclick="formDeadline()">+ Deadline</button></div>
+    ${pending.length ? pending.map(card).join('') : '<div class="card"><div class="empty">Aucune deadline en cours. 🎉</div></div>'}
+    ${done.length ? `<div style="margin-top:18px"><button class="btn sm" onclick="S.showDone=!S.showDone;render()">${S.showDone?'Masquer':'Afficher'} les ${done.length} terminée(s)</button></div>
+      ${S.showDone ? '<div style="margin-top:10px">'+done.map(card).join('')+'</div>' : ''}` : ''}`;
+}
+function formDeadline(id){
+  const d = id ? S.deadlines.find(x=>x.id===id) : null;
+  openForm({ title: d?'Modifier la deadline':'Nouvelle deadline',
+    fields:[ {name:'titre', label:'Quoi ?', value:d?.titre, placeholder:'ex : Rendu ED Biochimie', required:true},
+             {name:'echeance', label:'Pour quand ?', type:'date', value:d?.echeance || ymd(addDays(new Date(),7)), required:true},
+             {name:'priorite', label:'Priorité', type:'select', options:PRIORITES, value:d?.priorite || 'Moyenne'} ],
+    onSubmit: async v => { await dbSave('deadlines', d, v); },
+    onDelete: d ? async () => { await dbDel('deadlines', d.id); } : null });
+}
+async function toggleDl(id){ const d = S.deadlines.find(x=>x.id===id); try{ await dbSave('deadlines', d, { faite: !d.faite }); render(); }catch(e){} }
+
+// ================= MÉMOS =================
+function viewMemos(){
+  const list = [...S.memos].sort((a,b)=>b.created_at.localeCompare(a.created_at));
+  return `<div class="toolbar"><h2>Idées & mémos</h2><button class="btn primary" onclick="formMemo()">+ Mémo</button></div>
+    ${list.length ? `<div class="memos">${list.map(m=>`<div class="memo" onclick="formMemo('${m.id}')"><h3>${esc(m.titre)||'Sans titre'}</h3>
+      <p>${esc(m.contenu)}</p><small>${ddmmyyyy(new Date(m.created_at))}</small></div>`).join('')}</div>`
+    : '<div class="card"><div class="empty">Aucun mémo. Note ici les astuces à retenir (ex : « Nerf récurrent gauche : anse sous l\'arc aortique »).</div></div>'}`;
+}
+function formMemo(id){
+  const m = id ? S.memos.find(x=>x.id===id) : null;
+  openForm({ title: m?'Modifier le mémo':'Nouveau mémo',
+    fields:[ {name:'titre', label:'Titre', value:m?.titre}, {name:'contenu', label:'Contenu', type:'textarea', rows:6, value:m?.contenu, required:true} ],
+    onSubmit: async v => { await dbSave('memos', m, v); },
+    onDelete: m ? async () => { await dbDel('memos', m.id); } : null });
+}
+</script>
+</body>
+</html>
