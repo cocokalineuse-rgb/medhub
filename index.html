@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#0b1220">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>MedHub</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -74,7 +77,8 @@ h2.sec{font-size:16px;margin:0 0 12px}
 .bloc-head,.mat-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .bloc-head h2{margin:0 auto 0 0;font-size:19px}
 .mat{margin-top:14px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
-.mat-head h3{margin:0 auto 0 0;font-size:16px}
+.mat-head h3{margin:0 auto 0 0;font-size:16px;display:flex;align-items:center;gap:8px}
+.mdot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none}
 .pill{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:none;color:var(--muted)}
 .pill.on{border-color:#1f6b45;color:#86efac;background:#0d2a1d}
 .crow{display:grid;grid-template-columns:78px minmax(120px,1.2fr) 2fr auto 74px;gap:8px;align-items:center;
@@ -237,6 +241,7 @@ h2.sec{font-size:16px;margin:0 0 12px}
 const SUPABASE_URL = 'https://zzcifmqcoslkezstvqbr.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_5k0J1VIYHdiBy1uEpSoQag_JgdncA73';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 const DEFAULT_LEGENDE = [
   {symbole:'X',  signification:'Ronéo lue',                        couleur:'#22c55e', ordre:1},
@@ -423,6 +428,29 @@ function openForm({title, intro, fields, submit='Enregistrer', onSubmit, onDelet
   if(first && window.matchMedia('(pointer:fine)').matches) first.focus();
 }
 
+// ================= COULEURS DES MATIÈRES =================
+const MAT_COLORS = ['#ef4444','#22c55e','#3b82f6','#a855f7','#14b8a6','#f59e0b','#ec4899','#06b6d4','#84cc16','#6366f1','#f43f5e','#0ea5e9'];
+function matColor(m){
+  if(!m) return '#64748b';
+  if(m.couleur) return m.couleur;
+  let h = 0; for(const ch of m.id) h = (h*31 + ch.charCodeAt(0)) >>> 0;
+  return MAT_COLORS[h % MAT_COLORS.length];
+}
+function norm(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); }
+// retrouve la matière d'un créneau d'après son intitulé (ex : « CM 1&2 Appareil locomoteur Anatomie »)
+function matiereForSlot(titre){
+  const t = norm(titre), blocs = Object.fromEntries(S.blocs.map(b=>[b.id,b]));
+  let best = null, bs = 0;
+  for(const m of S.matieres){
+    const b = blocs[m.bloc_id]; if(!b || b.semestre !== S.semestre) continue;
+    if(!t.includes(norm(m.nom))) continue;
+    const sc = 2 + (t.includes(norm(b.nom)) ? 1 : 0) + m.nom.length/1000;
+    if(sc > bs){ bs = sc; best = m; }
+  }
+  return best;
+}
+function slotStyle(c){ const m = matiereForSlot(c.titre); return m ? `border-left:4px solid ${matColor(m)}` : ''; }
+
 // ================= INDEX UTILES =================
 function indexes(){
   const mat = Object.fromEntries(S.matieres.map(m=>[m.id,m]));
@@ -438,8 +466,8 @@ function indexes(){
 function viewAccueil(){
   const today = ymd(new Date()), tomorrow = ymd(addDays(new Date(),1));
   const slots = d => S.creneaux.filter(c=>c.jour===d).sort((a,b)=>a.debut.localeCompare(b.debut));
-  const slotList = list => list.length ? list.map(c=>`<div class="item"><span class="badge ${esc(c.type)}">${esc(c.type)}</span>
-      <div><div style="font-weight:600">${esc(c.titre)}</div><div class="muted" style="font-size:13px">${hm(c.debut)} – ${hm(c.fin)}${c.salle?' · '+esc(c.salle):''}</div></div></div>`).join('')
+  const slotList = list => list.length ? list.map(c=>{ const m = matiereForSlot(c.titre); return `<div class="item">${m?`<span class="mdot" style="background:${matColor(m)}"></span>`:''}<span class="badge ${esc(c.type)}">${esc(c.type)}</span>
+      <div><div style="font-weight:600">${esc(c.titre)}</div><div class="muted" style="font-size:13px">${hm(c.debut)} – ${hm(c.fin)}${c.salle?' · '+esc(c.salle):''}</div></div></div>`; }).join('')
     : '<div class="empty">Rien de prévu.</div>';
 
   const dls = S.deadlines.filter(d=>!d.faite && daysFromToday(parseYmd(d.echeance)) <= 14).sort((a,b)=>a.echeance.localeCompare(b.echeance));
@@ -460,7 +488,7 @@ function viewAccueil(){
       : '<div class="empty">Aucune deadline proche.</div>'}</div>
     <div class="card"><h2 class="sec">🔁 À revoir (${esc(S.semestre)}) — pas touché depuis 7 jours ou plus</h2>
       ${arevoir.length ? arevoir.map(x=>`<div class="item" style="cursor:pointer" onclick="openCours('${x.c.id}')">
-        <span class="badge">${esc(x.m.nom)}</span><div style="flex:1"><b>${esc(x.c.numero)}</b> ${esc(x.c.titre)}</div>
+        <span class="badge" style="background:${matColor(x.m)}22;color:${matColor(x.m)}">${esc(x.m.nom)}</span><div style="flex:1"><b>${esc(x.c.numero)}</b> ${esc(x.c.titre)}</div>
         <span class="muted" style="font-size:13px">${sinceLabel(x.last)}</span></div>`).join('')
       : '<div class="empty">Rien à signaler. Les cours apparaissent ici quand ton dernier passage date d\'une semaine ou plus.</div>'}</div>
   </div>`;
@@ -502,8 +530,8 @@ function viewSuivi(){
         <button class="btn sm" onclick="formMatiere(null,'${b.id}')">+ Matière</button>
         <button class="icon" onclick="formBloc('${b.id}')" title="Modifier le bloc">✏️</button></div>
       ${mats.length ? '' : '<div class="empty">Ajoute une matière (Anatomie, Physiologie…).</div>'}
-      ${mats.map(m => { const cs = S.cours.filter(c=>c.matiere_id===m.id); return `<div class="mat">
-        <div class="mat-head"><h3>${esc(m.nom)}</h3>
+      ${mats.map(m => { const cs = S.cours.filter(c=>c.matiere_id===m.id); return `<div class="mat" style="border-left:5px solid ${matColor(m)}">
+        <div class="mat-head"><h3><span class="mdot" style="background:${matColor(m)}"></span>${esc(m.nom)}</h3>
           <button class="pill ${m.cours_fini?'on':''}" onclick="toggleFini('${m.id}')">${m.cours_fini?'✓ cours fini':'cours en cours'}</button>
           <button class="btn sm" onclick="openMatiereResume('${m.id}')" title="Toutes les fiches résumé de la matière à la suite">📖 Résumé</button>
           <button class="btn sm" onclick="formCoursBulk('${m.id}')">+ Cours</button>
@@ -533,7 +561,8 @@ function formBloc(id){
 function formMatiere(id, blocId){
   const m = id ? S.matieres.find(x=>x.id===id) : null;
   openForm({ title: m?'Modifier la matière':'Nouvelle matière',
-    fields:[ {name:'nom', label:'Nom de la matière', value:m?.nom, placeholder:'ex : Anatomie', required:true} ],
+    fields:[ {name:'nom', label:'Nom de la matière', value:m?.nom, placeholder:'ex : Anatomie', required:true},
+             {name:'couleur', label:'Couleur', type:'color', value: m ? matColor(m) : MAT_COLORS[S.matieres.length % MAT_COLORS.length]} ],
     onSubmit: async v => { await dbSave('matieres', m, m ? v : {...v, bloc_id:blocId, ordre:S.matieres.length}); },
     onDelete: m ? async () => { await removeFilesFor(S.cours.filter(c=>c.matiere_id===m.id).map(c=>c.id)); await dbDel('matieres', m.id); await loadAll(); } : null });
 }
@@ -629,7 +658,7 @@ function viewCours(){
   const items = recapItems(docs, S.showYellow);
   const nUrg = items.filter(x=>x.a.type==='urgent').length, nNote = items.filter(x=>x.a.type==='note').length;
   return `<div class="toolbar"><button class="btn" onclick="go('suivi')">← Suivi</button>
-      <h2>${esc(c.numero)} · ${esc(c.titre)} <span class="muted" style="font-size:14px;font-weight:500">${esc(m?.nom||'')}</span></h2>
+      <h2>${esc(c.numero)} · ${esc(c.titre)} <span class="badge" style="font-size:12px;vertical-align:3px;background:${matColor(m)}22;color:${matColor(m)}">${esc(m?.nom||'')}</span></h2>
       <button class="btn sm" onclick="openMatiereResume('${c.matiere_id}')">📖 Résumé de la matière</button>
       <button class="icon" onclick="formCours('${c.id}')" title="Modifier le cours">✏️</button></div>
     <div class="card" style="margin-bottom:16px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -685,7 +714,7 @@ async function removeFilesFor(coursIds){
 }
 
 // ================= LECTEUR PDF + ANNOTATIONS =================
-const V = { open:false, mode:'doc', title:'', seq:[], docs:[], pdfs:[], pages:[], tool:'main', zoom:1, drawing:null, finger:null, observer:null, texts:{},
+const V = { erased:new Set(), erasing:null, open:false, mode:'doc', title:'', seq:[], docs:[], pdfs:[], pages:[], tool:'main', zoom:1, drawing:null, finger:null, observer:null, texts:{},
   margin: store.get('medhub_marges') !== '0',
   set: (()=>{ try{ return JSON.parse(store.get('medhub_outils')); }catch(e){ return null; } })()
        || { surlignage:{c:'#facc15', w:13}, urgent:{c:'#ef4444', w:13}, encre:{c:'#1d4ed8', w:1.8}, droit:true } };
@@ -907,7 +936,7 @@ function bindPage(i){
     if(V.tool==='main') return;
     if(e.pointerType==='touch'){ V.finger = { id:e.pointerId, x:e.clientX, y:e.clientY }; svg.setPointerCapture(e.pointerId); return; }   // le doigt fait défiler
     e.preventDefault(); const pt = toPage(e, P);
-    if(V.tool==='gomme'){ eraseAt(i, pt); return; }
+    if(V.tool==='gomme'){ svg.setPointerCapture(e.pointerId); V.erasing = { id:e.pointerId }; eraseAt(i, pt); return; }   // gomme : efface tant qu'on reste appuyé
     if(V.tool==='note'){ addNote(i, pt); return; }
     svg.setPointerCapture(e.pointerId);
     const set = V.set[V.tool], st = ANN_STYLE[V.tool];
@@ -919,6 +948,7 @@ function bindPage(i){
   });
   svg.addEventListener('pointermove', e => {
     if(V.finger && e.pointerId===V.finger.id){ sc().scrollBy(V.finger.x-e.clientX, V.finger.y-e.clientY); V.finger.x=e.clientX; V.finger.y=e.clientY; return; }
+    if(V.erasing && V.erasing.id===e.pointerId){ const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : []; (evs.length ? evs : [e]).forEach(ev => eraseAt(i, toPage(ev, P))); return; }
     const D = V.drawing; if(!D || D.id!==e.pointerId) return;
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     for(const ev of (evs.length?evs:[e])){ const pt = toPage(ev, P), l = D.pts[D.pts.length-1];
@@ -927,6 +957,7 @@ function bindPage(i){
   });
   const end = e => {
     if(V.finger && e.pointerId===V.finger.id){ V.finger = null; return; }
+    if(V.erasing && V.erasing.id===e.pointerId){ V.erasing = null; return; }
     const D = V.drawing; if(!D || D.id!==e.pointerId) return; V.drawing = null;
     if(D.pts.length === 1) D.pts.push([D.pts[0][0]+0.004, D.pts[0][1]]);
     if(D.straight) D.pts = straighten(D.pts);
@@ -987,7 +1018,7 @@ function distSeg(p, a, b, P){
 }
 function eraseAt(i, pt){
   const P = V.pages[i]; let best = null, bd = Infinity;
-  for(const a of S.annotations.filter(a=>a.document_id===P.doc.id && a.page===P.pnum)){
+  for(const a of S.annotations.filter(a=>a.document_id===P.doc.id && a.page===P.pnum && !V.erased.has(a.id))){
     let d;
     if(a.type==='note') d = Math.hypot((a.zones.x-pt[0])*P.w, (a.zones.y-pt[1])*P.h) - 6;
     else { const pts = a.zones?.pts || []; d = Infinity;
@@ -995,7 +1026,7 @@ function eraseAt(i, pt){
       d -= styleOf(a).width/2; }
     if(d < bd){ bd = d; best = a; }
   }
-  if(best && bd < 10) delAnn(best.id, true);
+  if(best && bd < 10){ V.erased.add(best.id); delAnn(best.id, true); }
 }
 async function delAnn(id, quiet){
   const a = S.annotations.find(x=>x.id===id); if(!a) return;
@@ -1036,7 +1067,7 @@ function viewPlanning(){
     <div class="week">${days.map((d,i)=>{ const ds = ymd(d); const list = S.creneaux.filter(c=>c.jour===ds).sort((a,b)=>a.debut.localeCompare(b.debut));
       return `<div class="day ${ds===today?'today':''}"><div class="day-head"><b>${JOURS[i]}</b>
           <span><span class="muted" style="font-size:12px">${ddmm(d)}</span> <button class="icon" onclick="formCreneau(null,'${ds}')" title="Ajouter ce jour-là">＋</button></span></div>
-        ${list.length ? list.map(c=>`<div class="slot" onclick="formCreneau('${c.id}')"><div style="display:flex;justify-content:space-between;align-items:center">
+        ${list.length ? list.map(c=>`<div class="slot" style="${slotStyle(c)}" onclick="formCreneau('${c.id}')"><div style="display:flex;justify-content:space-between;align-items:center">
             <span class="badge ${esc(c.type)}">${esc(c.type)}</span><span class="h">${hm(c.debut)} – ${hm(c.fin)}</span></div>
             <div class="t">${esc(c.titre)}</div>${c.salle?`<div class="h">📍 ${esc(c.salle)}</div>`:''}</div>`).join('')
           : '<div class="empty" style="text-align:center">Pas de cours</div>'}</div>`; }).join('')}</div>`;
