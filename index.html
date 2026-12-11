@@ -175,6 +175,21 @@ h2.sec{font-size:16px;margin:0 0 12px}
 #pageind{font-size:13px;color:var(--muted);min-width:64px;text-align:center}
 @media (max-width:900px){ .vbar .tl{display:none} .vbar .title{max-width:28vw} .tool{padding:8px 10px;font-size:16px} }
 .vload{color:#cbd5e1;text-align:center;padding:60px 10px}
+.vsub{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;background:#0f1626;border-bottom:1px solid var(--line)}
+.vsub .lab{font-size:12px;color:var(--muted);margin:0 2px 0 8px;text-transform:uppercase;font-weight:700}
+.tool.sm{padding:5px 10px;font-size:13px}
+.sw{display:inline-block;width:16px;height:16px;border-radius:5px;vertical-align:-2px;border:1px solid rgba(255,255,255,.35)}
+.sw.big{width:28px;height:28px;border-radius:50%;border:2px solid rgba(255,255,255,.35);padding:0;cursor:pointer}
+.sw.big.on{border-color:#fff;box-shadow:0 0 0 2px var(--blue)}
+.chap{margin:22px auto 10px;color:#e2e8f0;font-weight:800;font-size:17px;border-left:4px solid var(--blue);padding:4px 10px}
+.chap .miss{font-weight:500;font-size:13px;color:#fca5a5;margin-left:6px}
+.mnote{position:absolute;width:230px;pointer-events:auto;cursor:pointer;background:#eff6ff;color:#1e3a8a;border:1px solid #93c5fd;border-left:4px solid #2563eb;
+  border-radius:10px;padding:8px 10px;font-size:13px;line-height:1.35;white-space:pre-wrap;max-height:220px;overflow:hidden;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+.mnote.L{right:calc(100% + 18px)}
+.mnote.R{left:calc(100% + 18px)}
+.mnote::after{content:'';position:absolute;top:15px;width:18px;border-top:2px dashed #93c5fd}
+.mnote.L::after{left:100%}
+.mnote.R::after{right:100%}
 </style>
 </head>
 <body>
@@ -243,7 +258,7 @@ const DOC_TYPES = [
 ];
 const ANN_STYLE = {
   urgent:     {color:'#ef4444', opacity:.38, width:13, label:'Urgent'},
-  surlignage: {color:'#facc15', opacity:.45, width:13, label:'Surligné'},
+  surlignage: {color:'#facc15', opacity:.45, width:13, label:'Fluo'},
   encre:      {color:'#1d4ed8', opacity:1,   width:1.6, label:'Stylo'},
 };
 if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -490,6 +505,7 @@ function viewSuivi(){
       ${mats.map(m => { const cs = S.cours.filter(c=>c.matiere_id===m.id); return `<div class="mat">
         <div class="mat-head"><h3>${esc(m.nom)}</h3>
           <button class="pill ${m.cours_fini?'on':''}" onclick="toggleFini('${m.id}')">${m.cours_fini?'✓ cours fini':'cours en cours'}</button>
+          <button class="btn sm" onclick="openMatiereResume('${m.id}')" title="Toutes les fiches résumé de la matière à la suite">📖 Résumé</button>
           <button class="btn sm" onclick="formCoursBulk('${m.id}')">+ Cours</button>
           <button class="icon" onclick="formMatiere('${m.id}')" title="Modifier la matière">✏️</button></div>
         <div>${cs.length ? cs.map(rowHtml).join('') : '<div class="empty">Aucun cours pour l\'instant.</div>'}</div>
@@ -599,7 +615,7 @@ function recapItems(docs, withYellow){
     .sort((p,q) => (order[p.d.type]-order[q.d.type]) || p.d.created_at.localeCompare(q.d.created_at) || p.a.page-q.a.page || p.y-q.y);
 }
 function recapRow(x, dark){
-  const col = x.a.type==='note' ? '#2563eb' : ANN_STYLE[x.a.type].color;
+  const col = x.a.type==='note' ? '#2563eb' : (x.a.couleur || ANN_STYLE[x.a.type].color);
   const label = x.a.type==='note' ? '📝 ' : '';
   const txt = x.a.texte ? esc(x.a.texte) : `<span class="muted">(zone surlignée sans texte détecté — touche-la dans le PDF pour lui donner un titre)</span>`;
   return { col, html: `${label}${txt}`, src: `${esc(docLabel(x.d))} · p.${x.a.page}` };
@@ -614,6 +630,7 @@ function viewCours(){
   const nUrg = items.filter(x=>x.a.type==='urgent').length, nNote = items.filter(x=>x.a.type==='note').length;
   return `<div class="toolbar"><button class="btn" onclick="go('suivi')">← Suivi</button>
       <h2>${esc(c.numero)} · ${esc(c.titre)} <span class="muted" style="font-size:14px;font-weight:500">${esc(m?.nom||'')}</span></h2>
+      <button class="btn sm" onclick="openMatiereResume('${c.matiere_id}')">📖 Résumé de la matière</button>
       <button class="icon" onclick="formCours('${c.id}')" title="Modifier le cours">✏️</button></div>
     <div class="card" style="margin-bottom:16px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <b style="font-size:14px">Suivi :</b>
@@ -668,86 +685,181 @@ async function removeFilesFor(coursIds){
 }
 
 // ================= LECTEUR PDF + ANNOTATIONS =================
-const V = { open:false, doc:null, pdf:null, pages:[], tool:'main', zoom:1, drawing:null, finger:null, observer:null, texts:{} };
+const V = { open:false, mode:'doc', title:'', seq:[], docs:[], pdfs:[], pages:[], tool:'main', zoom:1, drawing:null, finger:null, observer:null, texts:{},
+  margin: store.get('medhub_marges') !== '0',
+  set: (()=>{ try{ return JSON.parse(store.get('medhub_outils')); }catch(e){ return null; } })()
+       || { surlignage:{c:'#facc15', w:13}, urgent:{c:'#ef4444', w:13}, encre:{c:'#1d4ed8', w:1.8}, droit:true } };
 const pdfCache = new Map();
-const TOOLS = [ {k:'main',i:'✋',l:'Lire'}, {k:'surlignage',i:'🟨',l:'Jaune'}, {k:'urgent',i:'🟥',l:'Urgent'}, {k:'encre',i:'✒️',l:'Stylo'}, {k:'note',i:'📝',l:'Note'}, {k:'gomme',i:'🧽',l:'Gomme'} ];
+const TOOLS = [ {k:'main',i:'✋',l:'Lire'}, {k:'surlignage',l:'Fluo'}, {k:'urgent',l:'Urgent'}, {k:'encre',i:'✒️',l:'Stylo'}, {k:'note',i:'📝',l:'Note'}, {k:'gomme',i:'🧽',l:'Gomme'} ];
+const PALETTE = {
+  surlignage: { colors:['#facc15','#4ade80','#60a5fa','#f472b6','#fb923c','#c084fc'], sizes:[['Fin',8],['Moyen',13],['Épais',19]] },
+  urgent:     { colors:['#ef4444'],                                                   sizes:[['Fin',8],['Moyen',13],['Épais',19]] },
+  encre:      { colors:['#1d4ed8','#111827','#dc2626','#16a34a','#9333ea','#ea580c'], sizes:[['Fin',1],['Moyen',1.8],['Épais',3]] },
+};
+const MARGIN_CARD = 230;
+function saveToolSet(){ store.set('medhub_outils', JSON.stringify(V.set)); }
+function styleOf(a){ const d = ANN_STYLE[a.type] || ANN_STYLE.encre; return { color: a.couleur || d.color, width: a.zones?.w || d.width, opacity: d.opacity }; }
+function pageIndex(docId, pnum){ return V.pages.findIndex(P => P.doc.id===docId && P.pnum===pnum); }
+function redrawAnn(a){ const i = pageIndex(a.document_id, a.page); if(i>=0) drawAnns(i); refreshRecaps(); }
 
-async function openViewer(docId, gotoPage){
+// --- ouverture : un seul PDF, ou toutes les fiches résumé d'une matière à la suite
+function openViewer(docId, gotoPage){
   const d = S.documents.find(x=>x.id===docId); if(!d) return;
+  const c = S.cours.find(x=>x.id===d.cours_id);
+  openReader({ mode:'doc', title:`${docLabel(d)} · ${d.nom}`, seq:[{ cours:c, doc:d }], goto: gotoPage ? { docId, page:gotoPage } : null });
+}
+function openMatiereResume(matiereId){
+  const m = S.matieres.find(x=>x.id===matiereId); if(!m) return;
+  const seq = [];
+  S.cours.filter(c=>c.matiere_id===matiereId).forEach(c => {
+    const fiches = S.documents.filter(d=>d.cours_id===c.id && d.type==='fiche').sort((a,b)=>a.created_at.localeCompare(b.created_at));
+    if(!fiches.length) seq.push({ cours:c, doc:null });
+    else fiches.forEach(d => seq.push({ cours:c, doc:d, multi: fiches.length>1 }));
+  });
+  if(!seq.some(e=>e.doc)){ toast('Aucune fiche résumé dans cette matière pour l\'instant', true); return; }
+  openReader({ mode:'matiere', title:`📖 Résumé complet · ${m.nom}`, seq });
+}
+async function loadBuf(d){
+  let buf = pdfCache.get(d.chemin);
+  if(!buf){
+    const { data, error } = await sb.storage.from('documents').download(d.chemin);
+    if(error) throw error;
+    buf = await data.arrayBuffer(); pdfCache.set(d.chemin, buf);
+    if(pdfCache.size > 12) pdfCache.delete(pdfCache.keys().next().value);
+  }
+  return buf;
+}
+function toolBtn(t){
+  const ic = V.set[t.k] && t.k!=='encre' ? `<span class="ic sw" style="background:${V.set[t.k].c}"></span>` : t.i;
+  return `<button class="tool" data-tool="${t.k}" onclick="setTool('${t.k}')" title="${t.l}">${ic}<span class="tl"> ${t.l}</span></button>`;
+}
+async function openReader({ mode, title, seq, goto }){
   if(!window.pdfjsLib){ toast('Le lecteur PDF n\'a pas pu se charger (connexion ?)', true); return; }
   closeViewer();
-  Object.assign(V, { open:true, doc:d, pdf:null, pages:[], drawing:null, finger:null, texts:{} });
+  Object.assign(V, { open:true, mode, title, seq, docs: seq.filter(e=>e.doc).map(e=>e.doc), pdfs:[], pages:[], drawing:null, finger:null, texts:{} });
   const el = document.createElement('div'); el.className = 'viewer'; el.id = 'viewer';
-  el.innerHTML = `<div class="vbar"><button class="tool" onclick="closeViewer()">✕</button><span class="title">${esc(docLabel(d))} · ${esc(d.nom)}</span>
-      ${TOOLS.map(t=>`<button class="tool" data-tool="${t.k}" onclick="setTool('${t.k}')" title="${t.l}">${t.i}<span class="tl"> ${t.l}</span></button>`).join('')}
+  el.innerHTML = `<div class="vbar"><button class="tool" onclick="closeViewer()">✕</button><span class="title">${esc(title)}</span>
+      ${TOOLS.map(toolBtn).join('')}
+      <button class="tool" id="margebtn" onclick="toggleMarge()" title="Afficher les notes dans la marge">🗒️<span class="tl"> Marges</span></button>
       <span style="display:flex;align-items:center;gap:4px"><button class="tool" onclick="setZoom(-1)">−</button><span id="pageind"></span><button class="tool" onclick="setZoom(1)">＋</button></span></div>
-    <div class="vscroll" id="vscroll"><div class="vload">Chargement du PDF…</div></div>`;
+    <div class="vsub hidden" id="vsub"></div>
+    <div class="vscroll" id="vscroll"><div class="vload" id="vload">Chargement…</div></div>`;
   document.body.appendChild(el); document.body.style.overflow = 'hidden';
   setTool(V.tool === 'gomme' || V.tool === 'note' ? 'main' : V.tool);
   try{
-    let buf = pdfCache.get(d.chemin);
-    if(!buf){
-      const { data, error } = await sb.storage.from('documents').download(d.chemin);
-      if(error) throw error;
-      buf = await data.arrayBuffer(); pdfCache.set(d.chemin, buf);
-      if(pdfCache.size > 3) pdfCache.delete(pdfCache.keys().next().value);
+    let n = 0;
+    for(const e of seq){
+      if(!e.doc) continue;
+      const lo = document.getElementById('vload'); if(lo) lo.textContent = V.docs.length > 1 ? `Chargement des fiches ${++n} / ${V.docs.length}…` : 'Chargement du PDF…';
+      const buf = await loadBuf(e.doc);
+      if(!V.open || V.seq !== seq) return;
+      const pdf = await pdfjsLib.getDocument({ data: buf.slice(0) }).promise; V.pdfs.push(pdf); e.pdf = pdf;
+      for(let p=1; p<=pdf.numPages; p++){ const pg = await pdf.getPage(p); const vp = pg.getViewport({scale:1});
+        V.pages.push({ doc:e.doc, entry:e, pnum:p, page:pg, w:vp.width, h:vp.height }); }
     }
-    if(V.doc !== d) return;
-    V.pdf = await pdfjsLib.getDocument({ data: buf.slice(0) }).promise;
-    for(let i=1;i<=V.pdf.numPages;i++){ const p = await V.pdf.getPage(i); const vp = p.getViewport({scale:1}); V.pages.push({ page:p, w:vp.width, h:vp.height }); }
-    layoutPages(gotoPage);
-  }catch(e){ console.error(e); document.getElementById('vscroll').innerHTML = `<div class="vload">Impossible d'ouvrir ce PDF : ${esc(e.message||e)}</div>`; }
+    layoutPages(goto);
+  }catch(err){ console.error(err); document.getElementById('vscroll').innerHTML = `<div class="vload">Impossible d'ouvrir ce PDF : ${esc(err.message||err)}</div>`; }
 }
 function closeViewer(){
   const el = document.getElementById('viewer'); if(!el) return;
   V.observer?.disconnect(); V.pages.forEach(P=>{ if(P.canvas){ P.canvas.width=0; P.canvas.height=0; } });
-  V.pdf?.destroy(); el.remove(); V.open = false; document.body.style.overflow = '';
-  if(S.tab==='cours') render();
+  V.pdfs.forEach(p=>{ try{ p.destroy(); }catch(e){} });
+  el.remove(); V.open = false; V.seq = []; document.body.style.overflow = '';
+  if(S.tab==='cours' || S.tab==='suivi') render();
 }
+
+// --- outils, couleurs, tailles
 function setTool(k){
   V.tool = k; const el = document.getElementById('viewer'); if(!el) return;
   el.classList.toggle('draw', k!=='main');
   el.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('on', b.dataset.tool===k));
+  renderSub();
+}
+function renderSub(){
+  const el = document.getElementById('vsub'); if(!el) return;
+  const k = V.tool, pal = PALETTE[k];
+  if(!pal){ el.classList.add('hidden'); el.innerHTML = ''; return; }
+  const cur = V.set[k];
+  el.classList.remove('hidden');
+  el.innerHTML = (pal.colors.length > 1 ? `<span class="lab">Couleur</span>` + pal.colors.map(c=>`<button class="sw big ${c===cur.c?'on':''}" style="background:${c}" onclick="setToolOpt('c','${c}')" title="${c}"></button>`).join('') : '')
+    + `<span class="lab">Taille</span>` + pal.sizes.map(([l,w])=>`<button class="tool sm ${w===cur.w?'on':''}" onclick="setToolOpt('w',${w})">${l}</button>`).join('')
+    + (k!=='encre' ? `<span class="lab"></span><button class="tool sm ${V.set.droit?'on':''}" onclick="V.set.droit=!V.set.droit;saveToolSet();renderSub()">📏 Ligne droite</button>` : '');
+}
+function setToolOpt(key, val){
+  V.set[V.tool][key] = val; saveToolSet(); renderSub();
+  document.querySelectorAll('#viewer [data-tool] .ic').forEach(s=>{ const k = s.closest('[data-tool]').dataset.tool; if(V.set[k]) s.style.background = V.set[k].c; });
 }
 function setZoom(dir){
   const sc = document.getElementById('vscroll'); const ratio = sc.scrollTop / Math.max(1, sc.scrollHeight);
   V.zoom = Math.min(3, Math.max(0.5, +(V.zoom + dir*0.25).toFixed(2)));
   layoutPages(); sc.scrollTop = ratio * sc.scrollHeight;
 }
-function docRecapHtml(where){
-  const items = recapItems([V.doc], false);
-  return `<div class="recap-card"><h3>${where==='debut'?'⚠️ Récap avant de commencer':'✅ Récap de fin de lecture'} — ${items.length} point${items.length>1?'s':''}</h3>
-    ${items.length ? items.map(x=>{ const r = recapRow(x); return `<div class="it" onclick="scrollToPage(${x.a.page})"><span class="dot" style="display:inline-block;background:${r.col};margin-right:6px"></span>${r.html} <span class="muted">(p.${x.a.page})</span></div>`; }).join('')
-      : '<div class="muted" style="font-size:14px">Pas encore de point urgent ni de note sur ce document.</div>'}</div>`;
+function marginActive(){ const sc = document.getElementById('vscroll'); return V.margin && sc && sc.clientWidth >= 1000; }
+function toggleMarge(){
+  V.margin = !V.margin; store.set('medhub_marges', V.margin ? '1' : '0');
+  const sc = document.getElementById('vscroll'); const ratio = sc.scrollTop / Math.max(1, sc.scrollHeight);
+  layoutPages(); sc.scrollTop = ratio * sc.scrollHeight;
 }
-function refreshRecaps(){ document.querySelectorAll('#vscroll .recap-card').forEach((c,i)=>{ c.outerHTML = docRecapHtml(i===0?'debut':'fin'); }); }
-function layoutPages(gotoPage){
+
+// --- récap en début (urgents seulement) et en fin (urgents + notes)
+function readerRecap(withNotes){
+  const items = [];
+  V.seq.forEach(e => { if(!e.doc) return;
+    S.annotations.filter(a => a.document_id===e.doc.id && (a.type==='urgent' || (withNotes && a.type==='note')))
+      .map(a => ({ a, d:e.doc, c:e.cours, y: a.type==='note' ? (a.zones?.y ?? 0) : Math.min(...(a.zones?.pts||[[0,0]]).map(p=>p[1])) }))
+      .sort((p,q) => p.a.page-q.a.page || p.y-q.y).forEach(x => items.push(x)); });
+  return items;
+}
+function recapCardHtml(where, width){
+  const items = readerRecap(where==='fin');
+  const head = where==='debut' ? '⚠️ Récap avant de commencer — points urgents' : '✅ Récap de fin de lecture — urgents et notes';
+  const empty = where==='debut' ? 'Aucun point urgent pour l\'instant.' : 'Pas encore de point urgent ni de note.';
+  return `<div class="recap-card" style="max-width:${width}px"><h3>${head} (${items.length})</h3>
+    ${items.length ? items.map(x=>{ const r = recapRow(x); const src = V.mode==='matiere' ? `${esc(x.c?.numero||'')} · p.${x.a.page}` : `p.${x.a.page}`;
+        return `<div class="it" onclick="gotoAnn('${x.d.id}',${x.a.page})"><span class="dot" style="display:inline-block;background:${r.col};margin-right:6px"></span>${r.html} <span class="muted">(${src})</span></div>`; }).join('')
+      : `<div class="muted" style="font-size:14px">${empty}</div>`}</div>`;
+}
+function refreshRecaps(){
+  const cards = document.querySelectorAll('#vscroll .recap-card');
+  cards.forEach((c,i)=>{ c.outerHTML = recapCardHtml(i===0 ? 'debut' : 'fin', parseInt(c.style.maxWidth) || 1100); });
+}
+function gotoAnn(docId, page){ const i = pageIndex(docId, page); if(i>=0) document.getElementById('vscroll').scrollTop = V.pages[i].div.offsetTop - 10; }
+
+// --- mise en page
+function layoutPages(goto){
   const sc = document.getElementById('vscroll'); if(!sc) return;
   V.observer?.disconnect();
-  const baseW = Math.min(sc.clientWidth - 20, 1100);
-  sc.innerHTML = docRecapHtml('debut');
-  V.pages.forEach((P,i) => {
-    const cssW = Math.round(baseW * V.zoom), cssH = Math.round(cssW * P.h / P.w);
-    const div = document.createElement('div'); div.className = 'pg'; div.style.width = cssW+'px'; div.style.height = cssH+'px'; div.dataset.i = i;
-    div.innerHTML = `<canvas></canvas><svg viewBox="0 0 ${P.w} ${P.h}" preserveAspectRatio="none"></svg><div class="pins"></div><span class="pnum">${i+1}</span>`;
-    sc.appendChild(div);
-    Object.assign(P, { div, canvas:div.querySelector('canvas'), svg:div.querySelector('svg'), pins:div.querySelector('.pins'), rendered:false, rendering:false });
-    bindPage(i); drawAnns(i);
+  const mOn = marginActive();
+  const mb = document.getElementById('margebtn');
+  if(mb){ mb.classList.toggle('on', mOn); mb.style.display = sc.clientWidth >= 1000 ? '' : 'none'; }
+  const avail = sc.clientWidth - 20 - (mOn ? 2*(MARGIN_CARD+26) : 0);
+  const cssW = Math.round(Math.max(280, Math.min(avail, 1100)) * V.zoom);
+  sc.innerHTML = recapCardHtml('debut', cssW);
+  V.seq.forEach(e => {
+    if(V.mode==='matiere') sc.insertAdjacentHTML('beforeend', `<div class="chap" style="max-width:${cssW}px">${esc(e.cours?.numero||'')} · ${esc(e.cours?.titre||'')}${e.multi ? ' — '+esc(e.doc.nom) : ''}${!e.doc ? ' <span class="miss">pas encore de fiche résumé</span>' : ''}</div>`);
+    V.pages.forEach((P,i) => {
+      if(P.entry !== e) return;
+      const div = document.createElement('div'); div.className = 'pg'; div.style.width = cssW+'px'; div.style.height = Math.round(cssW * P.h / P.w)+'px'; div.dataset.i = i;
+      div.innerHTML = `<canvas></canvas><svg viewBox="0 0 ${P.w} ${P.h}" preserveAspectRatio="none"></svg><div class="pins"></div><span class="pnum">${P.pnum}</span>`;
+      sc.appendChild(div);
+      Object.assign(P, { div, canvas:div.querySelector('canvas'), svg:div.querySelector('svg'), pins:div.querySelector('.pins'), rendered:false, rendering:false });
+      bindPage(i); drawAnns(i);
+    });
   });
-  sc.insertAdjacentHTML('beforeend', docRecapHtml('fin'));
+  sc.insertAdjacentHTML('beforeend', recapCardHtml('fin', cssW));
   V.observer = new IntersectionObserver(entries => entries.forEach(en => {
     const i = +en.target.dataset.i; en.isIntersecting ? renderPage(i) : releasePage(i);
   }), { root: sc, rootMargin: '1200px 0px' });
   V.pages.forEach(P => V.observer.observe(P.div));
   sc.onscroll = updatePageInd; updatePageInd();
-  if(gotoPage) setTimeout(()=>scrollToPage(gotoPage), 50);
+  if(goto) setTimeout(()=>gotoAnn(goto.docId, goto.page), 50);
 }
-function scrollToPage(n){ const P = V.pages[n-1]; if(P) document.getElementById('vscroll').scrollTop = P.div.offsetTop - 10; }
 function updatePageInd(){
-  const sc = document.getElementById('vscroll'); if(!sc || !V.pages.length) return;
-  const mid = sc.scrollTop + sc.clientHeight/3; let cur = 1;
-  V.pages.forEach((P,i)=>{ if(P.div && P.div.offsetTop <= mid) cur = i+1; });
-  document.getElementById('pageind').textContent = `p. ${cur} / ${V.pages.length}`;
+  const sc = document.getElementById('vscroll'), ind = document.getElementById('pageind'); if(!sc || !ind || !V.pages.length) return;
+  const mid = sc.scrollTop + sc.clientHeight/3; let cur = 0;
+  V.pages.forEach((P,i)=>{ if(P.div && P.div.offsetTop <= mid) cur = i; });
+  const P = V.pages[cur];
+  ind.textContent = V.mode==='matiere' ? `${P.entry.cours?.numero||''} · p.${P.pnum}/${P.entry.pdf.numPages}` : `p. ${P.pnum} / ${V.pages.length}`;
 }
 async function renderPage(i){
   const P = V.pages[i]; if(!P || P.rendered || P.rendering) return;
@@ -763,12 +875,30 @@ function releasePage(i){ const P = V.pages[i]; if(!P) return; try{ P.task?.cance
 
 // --- dessin des annotations d'une page
 function pathD(pts, P){ return pts.map((p,k)=>(k?'L':'M')+(p[0]*P.w).toFixed(1)+' '+(p[1]*P.h).toFixed(1)).join(' '); }
+function straighten(pts){
+  const ys = pts.map(p=>p[1]).sort((a,b)=>a-b), y = ys[Math.floor(ys.length/2)], xs = pts.map(p=>p[0]);
+  return [[Math.min(...xs), y], [Math.max(...xs), y]];
+}
+function densify(pts, P){
+  const out = [pts[0]];
+  for(let k=1;k<pts.length;k++){ const a = pts[k-1], b = pts[k], n = Math.max(1, Math.ceil(Math.hypot((b[0]-a[0])*P.w, (b[1]-a[1])*P.h)/2));
+    for(let j=1;j<=n;j++) out.push([a[0]+(b[0]-a[0])*j/n, a[1]+(b[1]-a[1])*j/n]); }
+  return out;
+}
 function drawAnns(i){
   const P = V.pages[i]; if(!P?.svg) return;
-  const anns = S.annotations.filter(a=>a.document_id===V.doc.id && a.page===i+1);
-  P.svg.innerHTML = anns.filter(a=>ANN_STYLE[a.type]).map(a=>{ const st = ANN_STYLE[a.type];
-    return `<path data-id="${a.id}" d="${pathD(a.zones?.pts||[], P)}" fill="none" stroke="${st.color}" stroke-opacity="${st.opacity}" stroke-width="${st.width}" stroke-linecap="round" stroke-linejoin="round" style="mix-blend-mode:multiply"/>`; }).join('');
-  P.pins.innerHTML = anns.filter(a=>a.type==='note').map(a=>`<button class="pin" style="left:${a.zones.x*100}%;top:${a.zones.y*100}%" onclick="pinClick('${a.id}')" title="${esc(a.texte)}">📝</button>`).join('');
+  const anns = S.annotations.filter(a=>a.document_id===P.doc.id && a.page===P.pnum);
+  P.svg.innerHTML = anns.filter(a=>ANN_STYLE[a.type]).map(a=>{ const st = styleOf(a);
+    return `<path data-id="${a.id}" d="${pathD(a.zones?.pts||[], P)}" fill="none" stroke="${esc(st.color)}" stroke-opacity="${st.opacity}" stroke-width="${st.width}" stroke-linecap="round" stroke-linejoin="round" style="mix-blend-mode:multiply"/>`; }).join('');
+  const notes = anns.filter(a=>a.type==='note').sort((p,q)=>p.zones.y-q.zones.y);
+  P.pins.innerHTML = notes.map(a=>`<button class="pin" style="left:${a.zones.x*100}%;top:${a.zones.y*100}%" onclick="pinClick('${a.id}')" title="${esc(a.texte)}">📝</button>`).join('');
+  if(!marginActive() || !notes.length) return;
+  // notes développées dans la marge, du côté où elles ont été posées
+  P.pins.insertAdjacentHTML('beforeend', notes.map(a=>`<div class="mnote ${a.zones.x < 0.5 ? 'L' : 'R'}" data-y="${a.zones.y}" onclick="pinClick('${a.id}')">${esc(a.texte)}</div>`).join(''));
+  const H = P.div.clientHeight;
+  ['L','R'].forEach(side => { let bottom = -Infinity;
+    P.pins.querySelectorAll('.mnote.'+side).forEach(card => { const top = Math.max(+card.dataset.y*H - 16, bottom + 8);
+      card.style.top = top+'px'; bottom = top + card.offsetHeight; }); });
 }
 function toPage(e, P){ const r = P.svg.getBoundingClientRect(); return [ +((e.clientX-r.left)/r.width).toFixed(4), +((e.clientY-r.top)/r.height).toFixed(4) ]; }
 function bindPage(i){
@@ -780,12 +910,12 @@ function bindPage(i){
     if(V.tool==='gomme'){ eraseAt(i, pt); return; }
     if(V.tool==='note'){ addNote(i, pt); return; }
     svg.setPointerCapture(e.pointerId);
-    const st = ANN_STYLE[V.tool];
+    const set = V.set[V.tool], st = ANN_STYLE[V.tool];
     const el = document.createElementNS('http://www.w3.org/2000/svg','path');
-    el.setAttribute('fill','none'); el.setAttribute('stroke',st.color); el.setAttribute('stroke-opacity',st.opacity);
-    el.setAttribute('stroke-width',st.width); el.setAttribute('stroke-linecap','round'); el.setAttribute('stroke-linejoin','round');
+    el.setAttribute('fill','none'); el.setAttribute('stroke',set.c); el.setAttribute('stroke-opacity',st.opacity);
+    el.setAttribute('stroke-width',set.w); el.setAttribute('stroke-linecap','round'); el.setAttribute('stroke-linejoin','round');
     el.style.mixBlendMode = 'multiply'; svg.appendChild(el);
-    V.drawing = { i, id:e.pointerId, type:V.tool, pts:[pt], el };
+    V.drawing = { i, id:e.pointerId, type:V.tool, color:set.c, w:set.w, straight: V.tool!=='encre' && V.set.droit, pts:[pt], el };
   });
   svg.addEventListener('pointermove', e => {
     if(V.finger && e.pointerId===V.finger.id){ sc().scrollBy(V.finger.x-e.clientX, V.finger.y-e.clientY); V.finger.x=e.clientX; V.finger.y=e.clientY; return; }
@@ -793,12 +923,13 @@ function bindPage(i){
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     for(const ev of (evs.length?evs:[e])){ const pt = toPage(ev, P), l = D.pts[D.pts.length-1];
       if(Math.hypot((pt[0]-l[0])*P.w, (pt[1]-l[1])*P.h) > (D.type==='encre'?0.8:2.5)) D.pts.push(pt); }
-    D.el.setAttribute('d', pathD(D.pts, P));
+    D.el.setAttribute('d', pathD(D.straight && D.pts.length>1 ? straighten(D.pts) : D.pts, P));
   });
   const end = e => {
     if(V.finger && e.pointerId===V.finger.id){ V.finger = null; return; }
     const D = V.drawing; if(!D || D.id!==e.pointerId) return; V.drawing = null;
     if(D.pts.length === 1) D.pts.push([D.pts[0][0]+0.004, D.pts[0][1]]);
+    if(D.straight) D.pts = straighten(D.pts);
     saveStroke(D);
   };
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
@@ -806,9 +937,9 @@ function bindPage(i){
 }
 async function saveStroke(D){
   const P = V.pages[D.i];
-  const texte = D.type==='encre' ? '' : await textUnder(D.i, D.pts, ANN_STYLE[D.type].width);
+  const texte = D.type==='encre' ? '' : await textUnder(D.i, densify(D.pts, P), D.w);
   try{
-    await dbSave('annotations', null, { document_id:V.doc.id, page:D.i+1, type:D.type, couleur:ANN_STYLE[D.type].color, zones:{ pts:D.pts }, texte });
+    await dbSave('annotations', null, { document_id:P.doc.id, page:P.pnum, type:D.type, couleur:D.color, zones:{ pts:D.pts, w:D.w }, texte });
     if(D.type==='urgent') toast('🔴 Ajouté au récap' + (texte ? ' : « '+texte.slice(0,40)+(texte.length>40?'…':'')+' »' : ''));
   }catch(e){}
   drawAnns(D.i); if(D.type!=='encre') refreshRecaps();
@@ -833,7 +964,7 @@ async function textUnder(i, pts, width){
         .map(it => ({ it, d: p[1] < it.y0 ? it.y0-p[1] : p[1] > it.y1 ? p[1]-it.y1 : 0 }));
       if(!cand.length) continue;
       const dmin = Math.min(...cand.map(c=>c.d));
-      if(dmin > hy*1.6) continue;
+      if(dmin > Math.max(hy*1.6, 6/P.h)) continue;
       cand.filter(c => c.d <= dmin + 0.002).forEach(c => { if(!assigned.has(c.it)) assigned.set(c.it, []); assigned.get(c.it).push(p); });
     }
     for(const [it, inside] of assigned){
@@ -849,23 +980,33 @@ async function textUnder(i, pts, width){
   }catch(e){ return ''; }
 }
 // --- gomme, notes, fiche d'une annotation
+function distSeg(p, a, b, P){
+  const ax=a[0]*P.w, ay=a[1]*P.h, bx=b[0]*P.w, by=b[1]*P.h, px=p[0]*P.w, py=p[1]*P.h, dx=bx-ax, dy=by-ay, L=dx*dx+dy*dy;
+  const t = L ? Math.max(0, Math.min(1, ((px-ax)*dx+(py-ay)*dy)/L)) : 0;
+  return Math.hypot(px-ax-t*dx, py-ay-t*dy);
+}
 function eraseAt(i, pt){
-  const P = V.pages[i]; let best = null, bd = 18;
-  for(const a of S.annotations.filter(a=>a.document_id===V.doc.id && a.page===i+1)){
-    const pts = a.type==='note' ? [[a.zones.x, a.zones.y]] : (a.zones?.pts||[]);
-    for(const p of pts){ const d = Math.hypot((p[0]-pt[0])*P.w, (p[1]-pt[1])*P.h); if(d < bd){ bd = d; best = a; } }
+  const P = V.pages[i]; let best = null, bd = Infinity;
+  for(const a of S.annotations.filter(a=>a.document_id===P.doc.id && a.page===P.pnum)){
+    let d;
+    if(a.type==='note') d = Math.hypot((a.zones.x-pt[0])*P.w, (a.zones.y-pt[1])*P.h) - 6;
+    else { const pts = a.zones?.pts || []; d = Infinity;
+      for(let k=0;k<pts.length;k++) d = Math.min(d, distSeg(pt, pts[k], pts[Math.min(k+1, pts.length-1)], P));
+      d -= styleOf(a).width/2; }
+    if(d < bd){ bd = d; best = a; }
   }
-  if(best) delAnn(best.id, true);
+  if(best && bd < 10) delAnn(best.id, true);
 }
 async function delAnn(id, quiet){
   const a = S.annotations.find(x=>x.id===id); if(!a) return;
   try{ await dbDel('annotations', id); }catch(e){ return; }
-  if(V.open){ drawAnns(a.page-1); refreshRecaps(); } else render();
+  if(V.open) redrawAnn(a); else render();
   if(!quiet) toast('Supprimé');
 }
 function addNote(i, pt){
+  const P = V.pages[i];
   openForm({ title:'Nouvelle note', submit:'Ajouter', fields:[ {name:'texte', label:'Ta note', type:'textarea', rows:4, required:true, placeholder:'ex : à savoir par cœur pour le partiel'} ],
-    onSubmit: async v => { await dbSave('annotations', null, { document_id:V.doc.id, page:i+1, type:'note', couleur:'#2563eb', zones:{ x:pt[0], y:pt[1] }, texte:v.texte });
+    onSubmit: async v => { await dbSave('annotations', null, { document_id:P.doc.id, page:P.pnum, type:'note', couleur:'#2563eb', zones:{ x:pt[0], y:pt[1] }, texte:v.texte });
       drawAnns(i); refreshRecaps(); } });
 }
 function pinClick(id){ if(V.tool==='gomme') delAnn(id, true); else annInfo(id); }
@@ -875,12 +1016,12 @@ function annInfo(id){
   openForm({ title: a.type==='note' ? 'Note' : (ANN_STYLE[a.type]?.label || 'Annotation') + ' · p.'+a.page,
     intro: isHl ? 'Texte repris dans le récap (corrige-le ou donne un titre si la zone est une image).' : '',
     fields: [ ...(a.type!=='encre' ? [{name:'texte', label: a.type==='note'?'Ta note':'Texte', type:'textarea', rows:3, value:a.texte}] : []),
-              ...(isHl ? [{name:'type', label:'Couleur', type:'select', options:['Urgent (rouge)','Surligné (jaune)'], value: a.type==='urgent'?'Urgent (rouge)':'Surligné (jaune)'}] : []) ],
+              ...(isHl ? [{name:'type', label:'Type', type:'select', options:['Urgent (rouge, va dans le récap)','Fluo simple'], value: a.type==='urgent'?'Urgent (rouge, va dans le récap)':'Fluo simple'}] : []) ],
     onSubmit: async v => {
       const upd = {}; if('texte' in v) upd.texte = v.texte;
-      if(isHl){ upd.type = v.type.startsWith('Urgent') ? 'urgent' : 'surlignage'; upd.couleur = ANN_STYLE[upd.type].color; }
-      await dbSave('annotations', a, upd); if(V.open){ drawAnns(a.page-1); refreshRecaps(); } },
-    onDelete: async () => { await dbDel('annotations', a.id); if(V.open){ drawAnns(a.page-1); refreshRecaps(); } } });
+      if(isHl){ const t = v.type.startsWith('Urgent') ? 'urgent' : 'surlignage'; if(t !== a.type){ upd.type = t; upd.couleur = V.set[t].c; } }
+      await dbSave('annotations', a, upd); if(V.open) redrawAnn(a); },
+    onDelete: async () => { await dbDel('annotations', a.id); if(V.open) redrawAnn(a); } });
 }
 
 // ================= EMPLOI DU TEMPS =================
